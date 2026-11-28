@@ -1,8 +1,9 @@
 //! Interlock for a water-jacketed fireplace that feeds the same heating system as the boiler.
 //!
 //! - While the fireplace burns, the boiler burner is blocked through a GPIO relay.
-//! - If hot water drops below a low limit, the burner is allowed again until hot
-//!   water is back near its setpoint (hysteresis), then blocked again.
+//! - If hot water drops more than the reheat offset below its setpoint, the burner
+//!   is allowed again until hot water is back near the setpoint, then blocked again.
+//!   Both points follow the current hot water setpoint.
 //! - On fireplace overheat, the burner is blocked and party mode is switched on,
 //!   so the heating circuit draws heat away and the fireplace water does not boil.
 //!   Party mode is switched off afterwards only if this module switched it on.
@@ -20,10 +21,9 @@ use crate::homeassistant::{self, FireplaceTopics};
 use crate::mqtt::{on_off, parse_on_off, publish, subscribe};
 use crate::vcontrold::VcontroldClient;
 
-/// Range offered in Home Assistant for the hot water low limit.
-pub const DHW_LOW_RANGE: (f32, f32) = (10.0, 55.0);
-/// Hot water must rise at least this much above the low limit before blocking again.
-const MIN_HYSTERESIS: f32 = 3.0;
+/// Range offered in Home Assistant for the reheat offset (degrees below the setpoint).
+/// The minimum keeps the hysteresis at least 2 °C wide with `SETPOINT_MARGIN`.
+pub const REHEAT_OFFSET_RANGE: (f32, f32) = (3.0, 30.0);
 /// Block again slightly below the setpoint, so a cylinder peaking just under it still counts.
 const SETPOINT_MARGIN: f32 = 1.0;
 /// Consecutive identical samples (one per second) before an input change is accepted.
@@ -33,14 +33,14 @@ const PARTY_RETRY: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
-    /// Inputs or hot water temperature not known yet; burner allowed.
+    /// Inputs or hot water temperature/setpoint not known yet; burner allowed.
     Waiting,
     /// Fireplace not burning; burner allowed.
     Idle,
     /// Fireplace burning; burner blocked.
     Blocked,
     /// Fireplace burning but hot water too cold; burner allowed until it is reheated.
-    Recovery,
+    Reheating,
     /// Fireplace burning but blocking is switched off in Home Assistant.
     BlockingOff,
     /// Fireplace overheating; burner blocked and party mode on.
@@ -52,7 +52,7 @@ impl State {
         State::Waiting,
         State::Idle,
         State::Blocked,
-        State::Recovery,
+        State::Reheating,
         State::BlockingOff,
         State::Overheat,
     ];
@@ -62,7 +62,7 @@ impl State {
             State::Waiting => "waiting",
             State::Idle => "idle",
             State::Blocked => "blocked",
-            State::Recovery => "recovery",
+            State::Reheating => "reheating",
             State::BlockingOff => "blocking_off",
             State::Overheat => "overheat",
         }
@@ -77,15 +77,19 @@ pub struct Inputs {
     pub burning: bool,
     pub overheat: bool,
     pub blocking_enabled: bool,
-    pub dhw_temp: Option<f32>,
-    pub dhw_setpoint: Option<f32>,
-    pub dhw_low: f32,
+    pub hot_water_temp: Option<f32>,
+    pub hot_water_setpoint: Option<f32>,
+    pub reheat_offset: f32,
 }
 
-/// Hot water temperature at which a recovery ends and the burner is blocked again.
-pub fn reblock_temp(dhw_low: f32, dhw_setpoint: Option<f32>) -> f32 {
-    let floor = dhw_low + MIN_HYSTERESIS;
-    dhw_setpoint.map_or(floor, |s| (s - SETPOINT_MARGIN).max(floor))
+/// Hot water temperature below which the burner is allowed again to reheat it.
+pub fn reheat_below(setpoint: f32, reheat_offset: f32) -> f32 {
+    setpoint - reheat_offset
+}
+
+/// Hot water temperature at which reheating ends and the burner is blocked again.
+pub fn block_again_at(setpoint: f32) -> f32 {
+    setpoint - SETPOINT_MARGIN
 }
 
 pub fn next_state(prev: State, i: &Inputs) -> State {
@@ -98,17 +102,17 @@ pub fn next_state(prev: State, i: &Inputs) -> State {
     if !i.blocking_enabled {
         return State::BlockingOff;
     }
-    let Some(temp) = i.dhw_temp else {
+    let (Some(temp), Some(setpoint)) = (i.hot_water_temp, i.hot_water_setpoint) else {
         return State::Waiting;
     };
-    if prev == State::Recovery {
-        if temp >= reblock_temp(i.dhw_low, i.dhw_setpoint) {
+    if prev == State::Reheating {
+        if temp >= block_again_at(setpoint) {
             State::Blocked
         } else {
-            State::Recovery
+            State::Reheating
         }
-    } else if temp < i.dhw_low {
-        State::Recovery
+    } else if temp < reheat_below(setpoint, i.reheat_offset) {
+        State::Reheating
     } else {
         State::Blocked
     }
@@ -185,7 +189,7 @@ pub struct Fireplace {
     overheat: Debounced,
     state: State,
     blocking_enabled: bool,
-    dhw_low: f32,
+    reheat_offset: f32,
     party_on: Option<bool>,
     party_owned: bool,
     /// Time of the last failed party mode command, to pace retries.
@@ -215,7 +219,7 @@ impl Fireplace {
             overheat: Debounced::default(),
             state: State::Waiting,
             blocking_enabled: true,
-            dhw_low: f.dhw_low_temp,
+            reheat_offset: f.hot_water_reheat_offset,
             party_on: None,
             party_owned: false,
             last_party_failure: None,
@@ -248,12 +252,17 @@ impl Fireplace {
             on_off(self.blocking_enabled),
         )
         .await;
-        publish(client, &self.topics.dhw_low_state, self.dhw_low.to_string()).await;
-        // The blocking switch and low limit are retained by Home Assistant,
+        publish(
+            client,
+            &self.topics.reheat_offset_state,
+            self.reheat_offset.to_string(),
+        )
+        .await;
+        // The blocking switch and reheat offset are retained by Home Assistant,
         // so subscribing also restores the last values set there.
         subscribe(client, &self.topics.party_command).await;
         subscribe(client, &self.topics.blocking_command).await;
-        subscribe(client, &self.topics.dhw_low_command).await;
+        subscribe(client, &self.topics.reheat_offset_command).await;
         info!(
             "Fireplace interlock in {} mode, commands on {}/*/set",
             if self.active { "active" } else { "shadow" },
@@ -278,20 +287,28 @@ impl Fireplace {
                 }
                 None => warn!("Rejected blocking command '{}'", value),
             }
-        } else if topic == self.topics.dhw_low_command {
-            let (min, max) = DHW_LOW_RANGE;
+        } else if topic == self.topics.reheat_offset_command {
+            let (min, max) = REHEAT_OFFSET_RANGE;
             match value
                 .parse::<f32>()
                 .ok()
                 .filter(|t| (min..=max).contains(t))
             {
                 Some(t) => {
-                    self.dhw_low = t.round();
-                    info!("Hot water low limit set to {}°C", self.dhw_low);
-                    publish(client, &self.topics.dhw_low_state, self.dhw_low.to_string()).await;
+                    self.reheat_offset = t.round();
+                    info!(
+                        "Hot water reheat offset set to {}°C below the setpoint",
+                        self.reheat_offset
+                    );
+                    publish(
+                        client,
+                        &self.topics.reheat_offset_state,
+                        self.reheat_offset.to_string(),
+                    )
+                    .await;
                 }
                 None => warn!(
-                    "Rejected hot water low limit '{}' (allowed {}..{})",
+                    "Rejected hot water reheat offset '{}' (allowed {}..{})",
                     value, min, max
                 ),
             }
@@ -334,8 +351,8 @@ impl Fireplace {
         &mut self,
         client: &AsyncClient,
         vclient: Option<&VcontroldClient>,
-        dhw_temp: Option<f32>,
-        dhw_setpoint: Option<f32>,
+        hot_water_temp: Option<f32>,
+        hot_water_setpoint: Option<f32>,
     ) {
         let samples = self
             .burning_input
@@ -370,21 +387,22 @@ impl Fireplace {
             burning,
             overheat,
             blocking_enabled: self.blocking_enabled,
-            dhw_temp,
-            dhw_setpoint,
-            dhw_low: self.dhw_low,
+            hot_water_temp,
+            hot_water_setpoint,
+            reheat_offset: self.reheat_offset,
         };
         let next = next_state(self.state, &inputs);
         if next != self.state {
             info!(
-                "Fireplace interlock: {} -> {} (burning {}, overheat {}, hot water {}, low {}°C, reblock at {}°C)",
+                "Fireplace interlock: {} -> {} (burning {}, overheat {}, hot water {}, setpoint {}: reheat below {}, block again at {})",
                 self.state.as_str(),
                 next.as_str(),
                 on_off(burning),
                 on_off(overheat),
-                dhw_temp.map_or("n/a".to_owned(), |t| format!("{t:.1}°C")),
-                self.dhw_low,
-                reblock_temp(self.dhw_low, dhw_setpoint)
+                fmt_temp(hot_water_temp),
+                fmt_temp(hot_water_setpoint),
+                fmt_temp(hot_water_setpoint.map(|s| reheat_below(s, self.reheat_offset))),
+                fmt_temp(hot_water_setpoint.map(block_again_at)),
             );
             self.state = next;
         }
@@ -533,25 +551,30 @@ impl Fireplace {
     }
 }
 
+fn fmt_temp(t: Option<f32>) -> String {
+    t.map_or_else(|| "n/a".to_owned(), |t| format!("{t:.1}°C"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn inputs(burning: bool, overheat: bool, dhw: Option<f32>) -> Inputs {
+    /// Hot water setpoint 45 °C, reheat offset 10 °C: reheat below 35, block again at 44.
+    fn inputs(burning: bool, overheat: bool, hot_water: Option<f32>) -> Inputs {
         Inputs {
             burning,
             overheat,
             blocking_enabled: true,
-            dhw_temp: dhw,
-            dhw_setpoint: Some(45.0),
-            dhw_low: 32.0,
+            hot_water_temp: hot_water,
+            hot_water_setpoint: Some(45.0),
+            reheat_offset: 10.0,
         }
     }
 
     #[test]
     fn blocks_while_burning_and_hot_water_is_warm() {
         assert_eq!(
-            next_state(State::Idle, &inputs(true, false, Some(34.0))),
+            next_state(State::Idle, &inputs(true, false, Some(35.0))),
             State::Blocked
         );
         assert_eq!(
@@ -561,13 +584,13 @@ mod tests {
     }
 
     #[test]
-    fn recovers_hot_water_with_hysteresis() {
-        let s = next_state(State::Blocked, &inputs(true, false, Some(31.9)));
-        assert_eq!(s, State::Recovery);
-        // Stays in recovery while heating up, also above the low limit...
+    fn reheats_hot_water_with_hysteresis() {
+        let s = next_state(State::Blocked, &inputs(true, false, Some(34.9)));
+        assert_eq!(s, State::Reheating);
+        // Keeps reheating above the reheat point...
         assert_eq!(
             next_state(s, &inputs(true, false, Some(40.0))),
-            State::Recovery
+            State::Reheating
         );
         // ...until it is back near the setpoint (45 - 1).
         assert_eq!(
@@ -577,16 +600,25 @@ mod tests {
     }
 
     #[test]
-    fn reblock_keeps_minimum_hysteresis() {
-        assert_eq!(reblock_temp(32.0, Some(45.0)), 44.0);
-        assert_eq!(reblock_temp(44.0, Some(45.0)), 47.0);
-        assert_eq!(reblock_temp(32.0, None), 35.0);
+    fn thresholds_follow_the_setpoint() {
+        assert_eq!(
+            (reheat_below(45.0, 10.0), block_again_at(45.0)),
+            (35.0, 44.0)
+        );
+        assert_eq!(
+            (reheat_below(50.0, 10.0), block_again_at(50.0)),
+            (40.0, 49.0)
+        );
+        let mut i = inputs(true, false, Some(38.0));
+        assert_eq!(next_state(State::Blocked, &i), State::Blocked);
+        i.hot_water_setpoint = Some(50.0);
+        assert_eq!(next_state(State::Blocked, &i), State::Reheating);
     }
 
     #[test]
     fn overheat_wins_and_unknown_data_allows_burner() {
         assert_eq!(
-            next_state(State::Recovery, &inputs(true, true, Some(20.0))),
+            next_state(State::Reheating, &inputs(true, true, Some(20.0))),
             State::Overheat
         );
         assert_eq!(
@@ -596,6 +628,9 @@ mod tests {
         let s = next_state(State::Waiting, &inputs(true, false, None));
         assert_eq!(s, State::Waiting);
         assert!(!s.blocks_burner());
+        let mut no_setpoint = inputs(true, false, Some(40.0));
+        no_setpoint.hot_water_setpoint = None;
+        assert_eq!(next_state(State::Blocked, &no_setpoint), State::Waiting);
         let mut off = inputs(true, false, Some(40.0));
         off.blocking_enabled = false;
         assert_eq!(next_state(State::Blocked, &off), State::BlockingOff);

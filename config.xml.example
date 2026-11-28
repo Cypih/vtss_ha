@@ -30,7 +30,8 @@
     </water_heater>
     <!-- Optional and site-specific: interlock with a water-jacketed fireplace.
          Blocks the burner via a relay while the fireplace burns, lets it reheat
-         hot water below dhw_low_temp, and switches party mode on when the
+         hot water once it is hot_water_reheat_offset degrees below the hot water
+         setpoint (until setpoint - 1), and switches party mode on when the
          fireplace overheats. Start with mode "shadow": it only reads the inputs
          and reports what it would do. "active" drives the relay and party mode. -->
     <fireplace>
@@ -44,7 +45,7 @@
         <overheat_active_low>true</overheat_active_low>
         <burner_block_gpio>17</burner_block_gpio>
         <burner_block_active_low>true</burner_block_active_low>
-        <dhw_low_temp>32</dhw_low_temp>
+        <hot_water_reheat_offset>10</hot_water_reheat_offset>
         <party_temp>30</party_temp>
     </fireplace>
     <device>

@@ -60,8 +60,9 @@ pub struct FireplaceConfig {
     pub overheat_active_low: bool,
     pub burner_block_gpio: u32,
     pub burner_block_active_low: bool,
-    /// Initial hot water low limit; can be changed from Home Assistant.
-    pub dhw_low_temp: f32,
+    /// The burner may reheat hot water once it is this many degrees below the hot
+    /// water setpoint. Initial value; can be changed from Home Assistant.
+    pub hot_water_reheat_offset: f32,
     /// Party mode room temperature used to draw heat away on overheat.
     pub party_temp: u8,
 }
@@ -147,10 +148,10 @@ impl Config {
                 pins[0] != pins[1] && pins[0] != pins[2] && pins[1] != pins[2],
                 "fireplace GPIO numbers must be different"
             );
-            let (min, max) = crate::fireplace::DHW_LOW_RANGE;
+            let (min, max) = crate::fireplace::REHEAT_OFFSET_RANGE;
             anyhow::ensure!(
-                (min..=max).contains(&f.dhw_low_temp),
-                "fireplace.dhw_low_temp must be within {min}..{max}"
+                (min..=max).contains(&f.hot_water_reheat_offset),
+                "fireplace.hot_water_reheat_offset must be within {min}..{max}"
             );
             anyhow::ensure!(
                 (10..=35).contains(&f.party_temp),
@@ -262,7 +263,7 @@ mod tests {
             (8, 7, 17)
         );
         assert!(f.burning_active_low && f.overheat_active_low && f.burner_block_active_low);
-        assert_eq!((f.dhw_low_temp, f.party_temp), (32.0, 30));
+        assert_eq!((f.hot_water_reheat_offset, f.party_temp), (10.0, 30));
     }
 
     #[test]
@@ -275,8 +276,8 @@ mod tests {
                 "<overheat_gpio>8</overheat_gpio>",
             ),
             (
-                "<dhw_low_temp>32</dhw_low_temp>",
-                "<dhw_low_temp>70</dhw_low_temp>",
+                "<hot_water_reheat_offset>10</hot_water_reheat_offset>",
+                "<hot_water_reheat_offset>2</hot_water_reheat_offset>",
             ),
             (
                 "<topic_prefix>home/fireplace1</topic_prefix>",

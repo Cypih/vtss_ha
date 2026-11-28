@@ -75,8 +75,8 @@ pub struct FireplaceTopics {
     pub party_command: String,
     pub blocking_state: String,
     pub blocking_command: String,
-    pub dhw_low_state: String,
-    pub dhw_low_command: String,
+    pub reheat_offset_state: String,
+    pub reheat_offset_command: String,
 }
 
 impl FireplaceTopics {
@@ -92,8 +92,8 @@ impl FireplaceTopics {
             party_command: format!("{p}/party/set"),
             blocking_state: format!("{p}/blocking"),
             blocking_command: format!("{p}/blocking/set"),
-            dhw_low_state: format!("{p}/dhw_low"),
-            dhw_low_command: format!("{p}/dhw_low/set"),
+            reheat_offset_state: format!("{p}/reheat_offset"),
+            reheat_offset_command: format!("{p}/reheat_offset/set"),
         }
     }
 }
@@ -192,7 +192,7 @@ pub fn fireplace_discovery(
     availability_topic: &str,
     states: &[&str],
 ) -> Vec<(String, String)> {
-    let (dhw_min, dhw_max) = crate::fireplace::DHW_LOW_RANGE;
+    let (offset_min, offset_max) = crate::fireplace::REHEAT_OFFSET_RANGE;
     let interlock_name = if f.is_active() {
         "Fireplace interlock"
     } else {
@@ -232,9 +232,9 @@ pub fn fireplace_discovery(
         ),
         (
             "number",
-            "dhw_low",
-            json!({"name": "Hot water low limit", "state_topic": t.dhw_low_state,
-                   "command_topic": t.dhw_low_command, "retain": true, "min": dhw_min, "max": dhw_max,
+            "reheat_offset",
+            json!({"name": "Hot water reheat offset", "state_topic": t.reheat_offset_state,
+                   "command_topic": t.reheat_offset_command, "retain": true, "min": offset_min, "max": offset_max,
                    "step": 1, "unit_of_measurement": "°C", "mode": "box"}),
         ),
     ];
@@ -328,7 +328,7 @@ mod tests {
                 "homeassistant/sensor/vitodens222_fireplace_01_interlock/config",
                 "homeassistant/switch/vitodens222_fireplace_01_party/config",
                 "homeassistant/switch/vitodens222_fireplace_01_blocking/config",
-                "homeassistant/number/vitodens222_fireplace_01_dhw_low/config",
+                "homeassistant/number/vitodens222_fireplace_01_reheat_offset/config",
             ]
         );
         let climate: serde_json::Value =
@@ -339,7 +339,7 @@ mod tests {
             assert_eq!(json["device"], climate["device"]);
         }
         let number: serde_json::Value = serde_json::from_str(&messages[6].1).unwrap();
-        assert_eq!(number["command_topic"], "home/fireplace1/dhw_low/set");
+        assert_eq!(number["command_topic"], "home/fireplace1/reheat_offset/set");
         assert_eq!(number["retain"], true);
         let interlock: serde_json::Value = serde_json::from_str(&messages[3].1).unwrap();
         assert_eq!(interlock["name"], "Fireplace interlock (shadow)");

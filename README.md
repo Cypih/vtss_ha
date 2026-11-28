@@ -44,7 +44,7 @@ With a `<water_heater>` section, a second entity appears under the same device:
 
 For a water-jacketed fireplace on the same heating system: blocks the burner
 through a GPIO relay while the fireplace burns, lets it reheat hot water when it
-drops below a low limit (with hysteresis), and switches party mode on when the
+drops a set offset below the hot water setpoint, and switches party mode on when the
 fireplace overheats. It runs locally on the Pi and reports to Home Assistant.
 Start it in `shadow` mode, which only observes. See [docs/fireplace.md](docs/fireplace.md).
 
@@ -74,7 +74,7 @@ $EDITOR config.xml
 | `fireplace` (optional) | `enabled`, `mode` | Interlock on/off; `shadow` (observe only) or `active` |
 | | `unique_id`, `topic_prefix` | Base for the interlock entities and topics |
 | | `burning_gpio`, `overheat_gpio`, `burner_block_gpio` and their `*_active_low` | Wiring (BCM numbers) |
-| | `dhw_low_temp`, `party_temp` | Initial hot water low limit; party mode temperature on overheat |
+| | `hot_water_reheat_offset`, `party_temp` | Degrees below the hot water setpoint at which the burner may reheat (initial value); party mode temperature on overheat |
 | `device` | `manufacturer`, `model`, `sw_version` | Device info in HA |
 | `vcontrold` (optional) | `enabled` | Turn the heater integration on/off |
 | | `vclient_path` | Path to the `vclient` binary |

@@ -19,17 +19,19 @@ The inputs are read every second and accepted after 3 identical samples.
 
 | State | When | Burner |
 |---|---|---|
-| `waiting` | inputs or hot water temperature not known yet | allowed |
+| `waiting` | inputs, hot water temperature or setpoint not known yet | allowed |
 | `idle` | fireplace not burning | allowed |
 | `blocked` | fireplace burning, hot water warm enough | **blocked** |
-| `recovery` | fireplace burning, hot water fell below the low limit | allowed until hot water is back at *setpoint − 1 °C* |
+| `reheating` | fireplace burning, hot water fell below *setpoint − reheat offset* | allowed until hot water is back at *setpoint − 1 °C* |
 | `blocking_off` | fireplace burning, blocking switched off in Home Assistant | allowed |
 | `overheat` | overheat input active | **blocked**, party mode on |
 
-- **Hysteresis:** a recovery starts below the *hot water low limit* (default 32 °C)
-  and ends at the current hot water setpoint minus 1 °C, but at least 3 °C above
-  the low limit. While the burner is allowed, the boiler may also fire for space
-  heating (the relay blocks the whole burner).
+- **Hysteresis from the hot water setpoint:** both points follow the current hot
+  water setpoint (the *Hot Water* entity). Reheating starts once hot water is the
+  *reheat offset* (default 10 °C) below the setpoint, and ends at setpoint − 1 °C.
+  With a 45 °C setpoint: reheat below 35 °C, block again at 44 °C. While the
+  burner is allowed, the boiler may also fire for space heating (the relay blocks
+  the whole burner).
 - **Overheat:** party mode is switched on with `party_temp` (default 30 °C) so the
   heating circuit draws heat away from the fireplace. When the overheat clears,
   party mode is switched off again, but only if the interlock switched it on.
@@ -51,11 +53,11 @@ All under the same device as the thermostat:
 | Fireplace interlock | sensor (enum) | `home/fireplace1/state` |
 | Party mode | switch | `home/fireplace1/party`, command `.../party/set` |
 | Block burner while fireplace burns | switch | `home/fireplace1/blocking`, command `.../blocking/set` |
-| Hot water low limit | number (10–55 °C) | `home/fireplace1/dhw_low`, command `.../dhw_low/set` |
+| Hot water reheat offset | number (3–30 °C) | `home/fireplace1/reheat_offset`, command `.../reheat_offset/set` |
 
-Home Assistant publishes the blocking switch and the low limit as retained
+Home Assistant publishes the blocking switch and the reheat offset as retained
 messages, so the last values are restored when vtss_ha restarts. Until then the
-config values apply (blocking on, `dhw_low_temp`).
+config values apply (blocking on, `hot_water_reheat_offset`).
 
 ## Modes
 
