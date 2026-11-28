@@ -1,0 +1,730 @@
+./vclient -h 127.0.0.1:3002 -c getAnlagenschema
+./vclient -h 127.0.0.1:3002 -c getBetriebArt
+./vclient -h 127.0.0.1:3002 -c getBetriebArtM1
+./vclient -h 127.0.0.1:3002 -c getBetriebArtM2
+./vclient -h 127.0.0.1:3002 -c getBetriebPartyM1
+./vclient -h 127.0.0.1:3002 -c getBetriebPartyM2
+./vclient -h 127.0.0.1:3002 -c getBetriebSparM1
+./vclient -h 127.0.0.1:3002 -c getBetriebSparM2
+./vclient -h 127.0.0.1:3002 -c getBetriebszeitStandby
+./vclient -h 127.0.0.1:3002 -c getBrennerStarts
+./vclient -h 127.0.0.1:3002 -c getBrennerStatus
+./vclient -h 127.0.0.1:3002 -c getBrennerStatus2
+./vclient -h 127.0.0.1:3002 -c getBrennerStufe
+./vclient -h 127.0.0.1:3002 -c getBrennerStunden1
+./vclient -h 127.0.0.1:3002 -c getBrennerStunden2
+./vclient -h 127.0.0.1:3002 -c getCtrlId
+./vclient -h 127.0.0.1:3002 -c getDevType
+./vclient -h 127.0.0.1:3002 -c getEinflussExtAnforderung
+./vclient -h 127.0.0.1:3002 -c getEinflussExtSperren
+./vclient -h 127.0.0.1:3002 -c getError0
+./vclient -h 127.0.0.1:3002 -c getError1
+./vclient -h 127.0.0.1:3002 -c getError2
+./vclient -h 127.0.0.1:3002 -c getError3
+./vclient -h 127.0.0.1:3002 -c getError4
+./vclient -h 127.0.0.1:3002 -c getError5
+./vclient -h 127.0.0.1:3002 -c getError6
+./vclient -h 127.0.0.1:3002 -c getError7
+./vclient -h 127.0.0.1:3002 -c getError8
+./vclient -h 127.0.0.1:3002 -c getError9
+./vclient -h 127.0.0.1:3002 -c getExtAnforderung
+./vclient -h 127.0.0.1:3002 -c getExtBA
+./vclient -h 127.0.0.1:3002 -c getExtSperren
+./vclient -h 127.0.0.1:3002 -c getHKPTyp
+./vclient -h 127.0.0.1:3002 -c getInvCodePlug
+./vclient -h 127.0.0.1:3002 -c getInventory
+./vclient -h 127.0.0.1:3002 -c getKA3_KonfiFrostgrenzeM1_GWG
+./vclient -h 127.0.0.1:3002 -c getKA3_KonfiFrostgrenzeM2_GWG
+./vclient -h 127.0.0.1:3002 -c getKA5
+./vclient -h 127.0.0.1:3002 -c getKA5M2
+./vclient -h 127.0.0.1:3002 -c getKA5M3
+./vclient -h 127.0.0.1:3002 -c getKA6
+./vclient -h 127.0.0.1:3002 -c getKA6M2
+./vclient -h 127.0.0.1:3002 -c getKA6M3
+./vclient -h 127.0.0.1:3002 -c getKonfiWirkung_aufPumpe
+./vclient -h 127.0.0.1:3002 -c getKsCardType
+./vclient -h 127.0.0.1:3002 -c getLeistungIst
+./vclient -h 127.0.0.1:3002 -c getMischerM1
+./vclient -h 127.0.0.1:3002 -c getMischerM2
+./vclient -h 127.0.0.1:3002 -c getMischerM3
+./vclient -h 127.0.0.1:3002 -c getNeigungM1
+./vclient -h 127.0.0.1:3002 -c getNeigungM2
+./vclient -h 127.0.0.1:3002 -c getNiveauM1
+./vclient -h 127.0.0.1:3002 -c getNiveauM2
+./vclient -h 127.0.0.1:3002 -c getOeldurchsatz
+./vclient -h 127.0.0.1:3002 -c getOelverbrauch
+./vclient -h 127.0.0.1:3002 -c getPanelSWIndex
+./vclient -h 127.0.0.1:3002 -c getPumpeDrehzahlIntern
+./vclient -h 127.0.0.1:3002 -c getPumpeDrehzahlM2
+./vclient -h 127.0.0.1:3002 -c getPumpeDrehzahlSolar
+./vclient -h 127.0.0.1:3002 -c getPumpeSollM1
+./vclient -h 127.0.0.1:3002 -c getPumpeStatusIntern
+./vclient -h 127.0.0.1:3002 -c getPumpeStatusM1
+./vclient -h 127.0.0.1:3002 -c getPumpeStatusM2
+./vclient -h 127.0.0.1:3002 -c getPumpeStatusSolar
+./vclient -h 127.0.0.1:3002 -c getPumpeStatusSolar2
+./vclient -h 127.0.0.1:3002 -c getPumpeStatusSolar3
+./vclient -h 127.0.0.1:3002 -c getPumpeStatusSolar4
+./vclient -h 127.0.0.1:3002 -c getPumpeStatusSp
+./vclient -h 127.0.0.1:3002 -c getPumpeStatusZirku
+./vclient -h 127.0.0.1:3002 -c getSolarLeistung
+./vclient -h 127.0.0.1:3002 -c getSolarStatusWW
+./vclient -h 127.0.0.1:3002 -c getSolarStunden
+./vclient -h 127.0.0.1:3002 -c getSpeichervorrang
+./vclient -h 127.0.0.1:3002 -c getSpeichervorrangM2
+./vclient -h 127.0.0.1:3002 -c getSpeichervorrangM3
+./vclient -h 127.0.0.1:3002 -c getStatusFrostM1
+./vclient -h 127.0.0.1:3002 -c getStatusFrostM2
+./vclient -h 127.0.0.1:3002 -c getStatusStoerung
+./vclient -h 127.0.0.1:3002 -c getSystemTime
+./vclient -h 127.0.0.1:3002 -c getTempA
+./vclient -h 127.0.0.1:3002 -c getTempAbgas
+./vclient -h 127.0.0.1:3002 -c getTempAged
+./vclient -h 127.0.0.1:3002 -c getTempAtp
+./vclient -h 127.0.0.1:3002 -c getTempKist
+./vclient -h 127.0.0.1:3002 -c getTempKOff
+./vclient -h 127.0.0.1:3002 -c getTempKol
+./vclient -h 127.0.0.1:3002 -c getTempKsoll
+./vclient -h 127.0.0.1:3002 -c getTempKtp
+./vclient -h 127.0.0.1:3002 -c getTempPartyM1
+./vclient -h 127.0.0.1:3002 -c getTempPartyM2
+./vclient -h 127.0.0.1:3002 -c getTempRaumNorSollM1
+./vclient -h 127.0.0.1:3002 -c getTempRaumNorSollM2
+./vclient -h 127.0.0.1:3002 -c getTempRaumRedSollM1
+./vclient -h 127.0.0.1:3002 -c getTempRaumRedSollM2
+./vclient -h 127.0.0.1:3002 -c getTempRL17A
+./vclient -h 127.0.0.1:3002 -c getTempRueck
+./vclient -h 127.0.0.1:3002 -c getTempS4
+./vclient -h 127.0.0.1:3002 -c getTempSpu
+./vclient -h 127.0.0.1:3002 -c getTempStp
+./vclient -h 127.0.0.1:3002 -c getTempStp2
+./vclient -h 127.0.0.1:3002 -c getTempSTSSOL
+./vclient -h 127.0.0.1:3002 -c getTempVListM1
+./vclient -h 127.0.0.1:3002 -c getTempVListM2
+./vclient -h 127.0.0.1:3002 -c getTempVLsollM1
+./vclient -h 127.0.0.1:3002 -c getTempVLsollM2
+./vclient -h 127.0.0.1:3002 -c getTempVLsollM3
+./vclient -h 127.0.0.1:3002 -c getTempWWist
+./vclient -h 127.0.0.1:3002 -c getTempWWsoll
+./vclient -h 127.0.0.1:3002 -c getTimerM1Di
+./vclient -h 127.0.0.1:3002 -c getTimerM1Do
+./vclient -h 127.0.0.1:3002 -c getTimerM1Fr
+./vclient -h 127.0.0.1:3002 -c getTimerM1Mi
+./vclient -h 127.0.0.1:3002 -c getTimerM1Mo
+./vclient -h 127.0.0.1:3002 -c getTimerM1Sa
+./vclient -h 127.0.0.1:3002 -c getTimerM1So
+./vclient -h 127.0.0.1:3002 -c getTimerM2Di
+./vclient -h 127.0.0.1:3002 -c getTimerM2Do
+./vclient -h 127.0.0.1:3002 -c getTimerM2Fr
+./vclient -h 127.0.0.1:3002 -c getTimerM2Mi
+./vclient -h 127.0.0.1:3002 -c getTimerM2Mo
+./vclient -h 127.0.0.1:3002 -c getTimerM2Sa
+./vclient -h 127.0.0.1:3002 -c getTimerM2So
+./vclient -h 127.0.0.1:3002 -c getTimerWWDi
+./vclient -h 127.0.0.1:3002 -c getTimerWWDo
+./vclient -h 127.0.0.1:3002 -c getTimerWWFr
+./vclient -h 127.0.0.1:3002 -c getTimerWWMi
+./vclient -h 127.0.0.1:3002 -c getTimerWWMo
+./vclient -h 127.0.0.1:3002 -c getTimerWWSa
+./vclient -h 127.0.0.1:3002 -c getTimerWWSo
+./vclient -h 127.0.0.1:3002 -c getTimerZirkuDi
+./vclient -h 127.0.0.1:3002 -c getTimerZirkuDo
+./vclient -h 127.0.0.1:3002 -c getTimerZirkuFr
+./vclient -h 127.0.0.1:3002 -c getTimerZirkuMi
+./vclient -h 127.0.0.1:3002 -c getTimerZirkuMo
+./vclient -h 127.0.0.1:3002 -c getTimerZirkuSa
+./vclient -h 127.0.0.1:3002 -c getTimerZirkuSo
+./vclient -h 127.0.0.1:3002 -c getUmschaltventil
+./vclient -h 127.0.0.1:3002 -c getVentilStatus
+./vclient -h 127.0.0.1:3002 -c getVolStrom
+./vclient -h 127.0.0.1:3002 -c  
+
+
+./vclient -h 127.0.0.1:3002 -c 
+./vclient -h 127.0.0.1:3002 -c init
+./vclient -h 127.0.0.1:3002 -c kmget
+./vclient -h 127.0.0.1:3002 -c pget
+./vclient -h 127.0.0.1:3002 -c vget
+./vclient -h 127.0.0.1:3002 -c xget./vclient -h 127.0.0.1:3002 -c 
+
+
+
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getAnlagenschema
+vclient -h 127.0.0.1:3002 -c getBetriebArt
+./vclient -h 127.0.0.1:30SRV ERR: command unknown
+getAnlagenschema:
+server error
+02 -c getError5
+ient -h 127.0.0.1:3002 -c getKA5M3
+getBetriebArt:
+server error
+n
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getBetriebArtM1
+client -h 127.0.0.1:3002 -c getSpeichervorrangM2
+./vclient -h 127.0.0.1:3002 -c getSpeichervorrangM3
+./vclient -h 127.0.0.1:3002 -c getStatusFrostM1
+./vclient -h 127.0.0.1:3002 -c getStatusFrostM2
+./vclient -h 127.0.0.1:3002 -c getStatusStoerung
+./vclient -h 127.0.0.1:3002 -c getSystemTime
+./vclient -h 127.0.0.1:3002 -c getTempA
+./vclient -h 127.0.0.1:3002 -c getTempAbgas
+./vclient -h 127.0.0.1:3002 -c getTempAged
+./vclient -h 127.0.0.1:3002 -c getTempAtp
+./vclient -h 127.0.0.1:3002 -c getTempKist
+./vclient -h 127.0.0.1:3002 -c getTempKOff
+./vclient -h 127.0.0.1:3002 -c getTempKol
+./vclient -h 127.0.0.1:3002 -c getTempKsoll
+./vclient -h 127.0.0.1:3002 -c getTempKtp
+./vclient -h 127.0.0.1:3002 -c getTempPartyM1
+./vclient -h 127.0.0.1:3002 -c getTempPartyM2
+./vclient -h 127.0.0.1:3002 -c getTempRaumNorSollM1
+./vclient -h 127.getBetriebArtM1:
+H+WW
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getBetriebArtM2
+getBetriebArtM2:
+H+WW
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getBetriebPartyM1
+getBetriebPartyM1:
+0
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getBetriebPartyM2
+getBetriebPartyM2:
+0
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getBetriebSparM1
+getBetriebSparM1:
+0
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getBetriebSparM2
+getBetriebSparM2:
+0
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getBetriebszeitStandby
+SRV ERR: command unknown
+getBetriebszeitStandby:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getBrennerStarts
+getBrennerStarts:
+31302.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getBrennerStatus
+getBrennerStatus:
+NOT OK
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getBrennerStatus2
+SRV ERR: command unknown
+getBrennerStatus2:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getBrennerStufe
+SRV ERR: command unknown
+getBrennerStufe:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getBrennerStunden1
+getBrennerStunden1:
+24093.791016 Stunden
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getBrennerStunden2
+getBrennerStunden2:
+0.000000 Stunden
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getCtrlId
+SRV ERR: command unknown
+getCtrlId:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getDevType
+getDevType:
+UNKNOWN
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getEinflussExtAnforderung
+SRV ERR: command unknown
+getEinflussExtAnforderung:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getEinflussExtSperren
+SRV ERR: command unknown
+getEinflussExtSperren:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getError0
+getError0:
+2022-11-27T19:51:39+0000 Wartung (fuer Reset Codieradresse 24 auf 0 stellen) (0F)
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getError1
+getError1:
+2021-11-27T16:05:28+0000 Wartung (fuer Reset Codieradresse 24 auf 0 stellen) (0F)
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getError2
+getError2:
+2021-11-18T11:44:28+0000 Wartung (fuer Reset Codieradresse 24 auf 0 stellen) (0F)
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getError3
+getError3:
+2021-10-25T19:07:01+0000 Wartung (fuer Reset Codieradresse 24 auf 0 stellen) (0F)
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getError4
+getError4:
+2021-10-25T19:01:37+0000 Wartung (fuer Reset Codieradresse 24 auf 0 stellen) (0F)
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getError5
+getError5:
+2021-10-25T18:46:11+0000 Wartung (fuer Reset Codieradresse 24 auf 0 stellen) (0F)
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getError6
+getError6:
+2021-10-17T20:26:28+0000 Wartung (fuer Reset Codieradresse 24 auf 0 stellen) (0F)
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getError7
+getError7:
+2020-10-18T20:23:18+0000 Wartung (fuer Reset Codieradresse 24 auf 0 stellen) (0F)
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getError8
+getError8:
+2020-10-17T12:44:46+0000 Wartung (fuer Reset Codieradresse 24 auf 0 stellen) (0F)
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getError9
+getError9:
+2020-10-13T17:51:18+0000 Kommunikationsfehler Fernbedienung Vitorol, Heizkreis M2 (BD)
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getExtAnforderung
+SRV ERR: command unknown
+getExtAnforderung:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getExtBA
+SRV ERR: command unknown
+getExtBA:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getExtSperren
+SRV ERR: command unknown
+getExtSperren:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getHKPTyp
+SRV ERR: command unknown
+getHKPTyp:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getInvCodePlug
+SRV ERR: command unknown
+getInvCodePlug:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getInventory
+SRV ERR: command unknown
+getInventory:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getKA3_KonfiFrostgrenzeM1_GWG
+SRV ERR: command unknown
+getKA3_KonfiFrostgrenzeM1_GWG:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getKA3_KonfiFrostgrenzeM2_GWG
+SRV ERR: command unknown
+getKA3_KonfiFrostgrenzeM2_GWG:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getKA5
+SRV ERR: command unknown
+getKA5:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getKA5M2
+SRV ERR: command unknown
+getKA5M2:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getKA5M3
+SRV ERR: command unknown
+getKA5M3:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getKA6
+SRV ERR: command unknown
+getKA6:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getKA6M2
+SRV ERR: command unknown
+getKA6M2:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getKA6M3
+SRV ERR: command unknown
+getKA6M3:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getKonfiWirkung_aufPumpe
+SRV ERR: command unknown
+getKonfiWirkung_aufPumpe:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getKsCardType
+SRV ERR: command unknown
+getKsCardType:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getLeistungIst
+SRV ERR: command unknown
+getLeistungIst:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getMischerM1
+getMischerM1:
+127.500000 %
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getMischerM2
+getMischerM2:
+127.500000 %
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getMischerM3
+getMischerM3:
+127.500000 %
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getNeigungM1
+getNeigungM1:
+2.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getNeigungM2
+getNeigungM2:
+2.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getNiveauM1
+getNiveauM1:
+-1.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getNiveauM2
+getNiveauM2:
+-1.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getOeldurchsatz
+SRV ERR: command unknown
+getOeldurchsatz:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getOelverbrauch
+SRV ERR: command unknown
+getOelverbrauch:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getPanelSWIndex
+SRV ERR: command unknown
+getPanelSWIndex:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getPumpeDrehzahlIntern
+SRV ERR: command unknown
+getPumpeDrehzahlIntern:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getPumpeDrehzahlM2
+SRV ERR: command unknown
+getPumpeDrehzahlM2:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getPumpeDrehzahlSolar
+SRV ERR: command unknown
+getPumpeDrehzahlSolar:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getPumpeSollM1
+SRV ERR: command unknown
+getPumpeSollM1:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getPumpeStatusIntern
+SRV ERR: command unknown
+getPumpeStatusIntern:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getPumpeStatusM1
+getPumpeStatusM1:
+1
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getPumpeStatusM2
+getPumpeStatusM2:
+1
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getPumpeStatusSolar
+getPumpeStatusSolar:
+0
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getPumpeStatusSolar2
+SRV ERR: command unknown
+getPumpeStatusSolar2:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getPumpeStatusSolar3
+SRV ERR: command unknown
+getPumpeStatusSolar3:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getPumpeStatusSolar4
+SRV ERR: command unknown
+getPumpeStatusSolar4:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getPumpeStatusSp
+getPumpeStatusSp:
+NOT OK
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getPumpeStatusZirku
+getPumpeStatusZirku:
+NOT OK
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getSolarLeistung
+getSolarLeistung:
+0.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getSolarStatusWW
+getSolarStatusWW:
+0
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getSolarStunden
+getSolarStunden:
+0.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getSpeichervorrang
+SRV ERR: command unknown
+getSpeichervorrang:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getSpeichervorrangM2
+SRV ERR: command unknown
+getSpeichervorrangM2:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getSpeichervorrangM3
+SRV ERR: command unknown
+getSpeichervorrangM3:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getStatusFrostM1
+getStatusFrostM1:
+2.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getStatusFrostM2
+getStatusFrostM2:
+2.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getStatusStoerung
+getStatusStoerung:
+NOT OK
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getSystemTime
+getSystemTime:
+2022-12-04T15:29:18+0000
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempA
+getTempA:
+1.100000 Grad Celsius
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempAbgas
+SRV ERR: command unknown
+getTempAbgas:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempAged
+SRV ERR: command unknown
+getTempAged:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempAtp
+SRV ERR: command unknown
+getTempAtp:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempKist
+getTempKist:
+51.599998 Grad Celsius
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempKOff
+SRV ERR: command unknown
+getTempKOff:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempKol
+getTempKol:
+3276.699951 Grad Celsius
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempKsoll
+getTempKsoll:
+-0.100000 Grad Celsius
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempKtp
+SRV ERR: command unknown
+getTempKtp:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempPartyM1
+getTempPartyM1:
+30.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempPartyM2
+getTempPartyM2:
+30.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempRaumNorSollM1
+getTempRaumNorSollM1:
+20.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempRaumNorSollM2
+getTempRaumNorSollM2:
+22.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempRaumRedSollM1
+getTempRaumRedSollM1:
+19.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempRaumRedSollM2
+getTempRaumRedSollM2:
+19.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempRL17A
+SRV ERR: command unknown
+getTempRL17A:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempRueck
+SRV ERR: command unknown
+getTempRueck:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempS4
+SRV ERR: command unknown
+getTempS4:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempSpu
+getTempSpu:
+3276.699951 Grad Celsius
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempStp
+SRV ERR: command unknown
+getTempStp:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempStp2
+SRV ERR: command unknown
+getTempStp2:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempSTSSOL
+SRV ERR: command unknown
+getTempSTSSOL:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempVListM1
+SRV ERR: command unknown
+getTempVListM1:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempVListM2
+getTempVListM2:
+20.000000 Grad Celsius
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempVLsollM1
+getTempVLsollM1:
+45.900002 Grad Celsius
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempVLsollM2
+getTempVLsollM2:
+32.099998 Grad Celsius
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempVLsollM3
+getTempVLsollM3:
+0.000000 Grad Celsius
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempWWist
+getTempWWist:
+36.599998 Grad Celsius
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTempWWsoll
+getTempWWsoll:
+44.000000 
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerM1Di
+getTimerM1Di:
+1:An:06:10  Aus:22:00
+2:An:--     Aus:--
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerM1Do
+getTimerM1Do:
+1:An:06:10  Aus:22:00
+2:An:--     Aus:--
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerM1Fr
+getTimerM1Fr:
+1:An:06:10  Aus:22:00
+2:An:--     Aus:--
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerM1Mi
+getTimerM1Mi:
+1:An:06:10  Aus:22:00
+2:An:--     Aus:--
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerM1Mo
+getTimerM1Mo:
+1:An:06:10  Aus:22:00
+2:An:--     Aus:--
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerM1Sa
+getTimerM1Sa:
+1:An:06:10  Aus:22:00
+2:An:--     Aus:--
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerM1So
+getTimerM1So:
+1:An:06:10  Aus:22:00
+2:An:--     Aus:--
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerM2Di
+getTimerM2Di:
+1:An:06:00  Aus:22:00
+2:An:--     Aus:--
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerM2Do
+getTimerM2Do:
+1:An:06:00  Aus:22:00
+2:An:--     Aus:--
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerM2Fr
+getTimerM2Fr:
+1:An:06:00  Aus:22:00
+2:An:--     Aus:--
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerM2Mi
+getTimerM2Mi:
+1:An:06:00  Aus:22:00
+2:An:--     Aus:--
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerM2Mo
+getTimerM2Mo:
+1:An:06:00  Aus:22:00
+2:An:--     Aus:--
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerM2Sa
+getTimerM2Sa:
+1:An:06:00  Aus:22:00
+2:An:--     Aus:--
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerM2So
+getTimerM2So:
+1:An:06:00  Aus:22:00
+2:An:--     Aus:--
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerWWDi
+getTimerWWDi:
+1:An:06:00  Aus:24:00
+2:An:00:00  Aus:03:00
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerWWDo
+getTimerWWDo:
+1:An:06:00  Aus:24:00
+2:An:00:00  Aus:03:00
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerWWFr
+getTimerWWFr:
+1:An:06:00  Aus:24:00
+2:An:00:00  Aus:03:00
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerWWMi
+getTimerWWMi:
+1:An:06:00  Aus:24:00
+2:An:00:00  Aus:03:00
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerWWMo
+getTimerWWMo:
+1:An:06:00  Aus:24:00
+2:An:00:00  Aus:03:00
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerWWSa
+getTimerWWSa:
+1:An:06:00  Aus:24:00
+2:An:00:00  Aus:03:00
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerWWSo
+getTimerWWSo:
+1:An:06:00  Aus:24:00
+2:An:00:00  Aus:03:00
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerZirkuDi
+getTimerZirkuDi:
+1:An:06:00  Aus:24:00
+2:An:00:00  Aus:03:00
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerZirkuDo
+getTimerZirkuDo:
+1:An:06:00  Aus:24:00
+2:An:00:00  Aus:03:00
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerZirkuFr
+getTimerZirkuFr:
+1:An:06:00  Aus:24:00
+2:An:00:00  Aus:03:00
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerZirkuMi
+getTimerZirkuMi:
+1:An:06:00  Aus:24:00
+2:An:00:00  Aus:03:00
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerZirkuMo
+getTimerZirkuMo:
+1:An:06:00  Aus:24:00
+2:An:00:00  Aus:03:00
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerZirkuSa
+getTimerZirkuSa:
+1:An:06:00  Aus:24:00
+2:An:00:00  Aus:03:00
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getTimerZirkuSo
+getTimerZirkuSo:
+1:An:06:00  Aus:24:00
+2:An:00:00  Aus:03:00
+3:An:--     Aus:--
+4:An:--     Aus:--
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getUmschaltventil
+SRV ERR: command unknown
+getUmschaltventil:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getVentilStatus
+SRV ERR: command unknown
+getVentilStatus:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getVolStrom
+SRV ERR: command unknown
+getVolStrom:
+server error
+pi@raspberrypi:~/vcontrold/releases/vcontrold-0.98.11/build $ ./vclient -h 127.0.0.1:3002 -c getWWUWPNachlauf
+SRV ERR: command unknown
+getWWUWPNachlauf:
+server error

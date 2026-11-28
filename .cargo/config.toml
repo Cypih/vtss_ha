@@ -1,0 +1,11 @@
+# For Raspberry Pi v1 with old GLIBC, we use musl for static linking
+[target.arm-unknown-linux-musleabihf]
+# No linker config needed - cross tool handles everything
+
+[target.arm-unknown-linux-gnueabihf]
+linker = "arm-linux-gnueabihf-gcc"
+
+[build]
+# Uncomment to set default target for building
+# Recommended: arm-unknown-linux-musleabihf (statically linked, works on old systems)
+# target = "arm-unknown-linux-musleabihf"

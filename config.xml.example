@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config>
+    <mqtt>
+        <host>192.168.1.100</host>
+        <port>1883</port>
+        <username>MQTT</username>
+        <password>your_password</password>
+        <client_id>vtss_ha_thermostat</client_id>
+    </mqtt>
+    <thermostat>
+        <name>Vitodens 222 Thermostat</name>
+        <unique_id>vitodens222_thermo_01</unique_id>
+        <topic_prefix>home/thermo1</topic_prefix>
+        <min_temp>5.0</min_temp>
+        <max_temp>35.0</max_temp>
+        <temp_step>0.5</temp_step>
+        <initial_current_temp>22.5</initial_current_temp>
+        <initial_target_temp>21.0</initial_target_temp>
+        <initial_mode>heat</initial_mode>
+    </thermostat>
+    <device>
+        <manufacturer>Viessmann</manufacturer>
+        <model>Vitodens 222</model>
+        <sw_version>1.0</sw_version>
+    </device>
+    <vcontrold>
+        <enabled>true</enabled>
+        <!-- Adjust to where vclient is installed on your system -->
+        <vclient_path>/home/pi/vcontrold/releases/vcontrold-0.98.11/build/vclient</vclient_path>
+        <host>127.0.0.1</host>
+        <port>3002</port>
+        <circuit>M2</circuit>
+        <poll_interval_secs>60</poll_interval_secs>
+    </vcontrold>
+</config>
