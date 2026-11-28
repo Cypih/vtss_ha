@@ -79,13 +79,16 @@ group (the `pi` user is by default).
    ones are not.
 3. Stop the script and remove it from `/etc/rc.local`. Then check that the relay is
    not left blocking: `cat /sys/class/gpio/gpio17/value` should be `1` for an active-low relay.
-4. Set `<mode>active</mode>`. Then add a crash fallback to the systemd unit, so a
-   killed process does not leave the burner blocked. Unexporting the pin leaves it
-   undriven, which means "not blocked":
+4. Set `<mode>active</mode>`. Then add a crash fallback, so a killed process
+   does not leave the burner blocked. Unexporting the pin leaves it undriven,
+   which means "not blocked". As a drop-in,
+   `/etc/systemd/system/vtss_ha.service.d/fireplace.conf` (`+` runs it as root):
 
    ```ini
    [Service]
-   ExecStopPost=/bin/sh -c 'echo 17 > /sys/class/gpio/unexport || true'
+   ExecStopPost=+/bin/sh -c 'echo 17 > /sys/class/gpio/unexport 2>/dev/null || true'
    ```
 
-5. `sudo systemctl daemon-reload && sudo systemctl restart vtss_ha`.
+5. `sudo systemctl daemon-reload && sudo systemctl restart vtss_ha`. On start,
+   vtss_ha exports and configures all three pins itself, so this also works
+   after a reboot.
