@@ -40,6 +40,14 @@ With a `<water_heater>` section, a second entity appears under the same device:
 - The mode is fixed to `gas`; hot water cannot be switched off from Home Assistant.
 - Shares the thermostat's `status` topic for availability.
 
+### Fireplace interlock (optional, site-specific)
+
+For a water-jacketed fireplace on the same heating system: blocks the burner
+through a GPIO relay while the fireplace burns, lets it reheat hot water when it
+drops below a low limit (with hysteresis), and switches party mode on when the
+fireplace overheats. It runs locally on the Pi and reports to Home Assistant.
+Start it in `shadow` mode, which only observes. See [docs/fireplace.md](docs/fireplace.md).
+
 Without vcontrold (`<enabled>false</enabled>` or no `<vcontrold>` section) the
 entities just reflect the initial values and whatever Home Assistant sends.
 
@@ -63,6 +71,10 @@ $EDITOR config.xml
 | | `name`, `unique_id` | Entity name and HA unique id (must differ from the thermostat's) |
 | | `topic_prefix` | Base for hot water topics, e.g. `home/dhw1` |
 | | `min_temp`, `max_temp` | Setpoint range shown in HA (0..95 °C) |
+| `fireplace` (optional) | `enabled`, `mode` | Interlock on/off; `shadow` (observe only) or `active` |
+| | `unique_id`, `topic_prefix` | Base for the interlock entities and topics |
+| | `burning_gpio`, `overheat_gpio`, `burner_block_gpio` and their `*_active_low` | Wiring (BCM numbers) |
+| | `dhw_low_temp`, `party_temp` | Initial hot water low limit; party mode temperature on overheat |
 | `device` | `manufacturer`, `model`, `sw_version` | Device info in HA |
 | `vcontrold` (optional) | `enabled` | Turn the heater integration on/off |
 | | `vclient_path` | Path to the `vclient` binary |

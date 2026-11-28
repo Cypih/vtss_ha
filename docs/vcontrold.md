@@ -19,8 +19,13 @@ against a running [vcontrold](https://github.com/Cypih/vcontrold) daemon
 | Hot water setpoint | `getTempWWsoll` |
 | Set hot water setpoint (whole degrees) | `setTempWWsoll <temp>` (expects `OK`) |
 
-The hot water commands are only used when the `<water_heater>` section is
-enabled. With it, one poll runs 6 vclient calls instead of 4.
+| Party mode state (fireplace interlock) | `getBetriebParty<C>` |
+| Party mode on/off, party temperature | `setBetriebParty<C> 0/1`, `setTempParty<C> <temp>` |
+
+The hot water commands are used when the `<water_heater>` or `<fireplace>`
+section is enabled, the party mode commands only with `<fireplace>`. A poll runs
+the reads one at a time, and other work (commands from Home Assistant, the
+fireplace loop) is handled between them.
 
 Each call has a 15 s timeout. A failed read is logged and skipped; the previous
 value stays in Home Assistant.

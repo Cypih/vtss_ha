@@ -28,6 +28,25 @@
         <min_temp>10</min_temp>
         <max_temp>60</max_temp>
     </water_heater>
+    <!-- Optional and site-specific: interlock with a water-jacketed fireplace.
+         Blocks the burner via a relay while the fireplace burns, lets it reheat
+         hot water below dhw_low_temp, and switches party mode on when the
+         fireplace overheats. Start with mode "shadow": it only reads the inputs
+         and reports what it would do. "active" drives the relay and party mode. -->
+    <fireplace>
+        <enabled>false</enabled>
+        <mode>shadow</mode>
+        <unique_id>vitodens222_fireplace_01</unique_id>
+        <topic_prefix>home/fireplace1</topic_prefix>
+        <burning_gpio>8</burning_gpio>
+        <burning_active_low>true</burning_active_low>
+        <overheat_gpio>7</overheat_gpio>
+        <overheat_active_low>true</overheat_active_low>
+        <burner_block_gpio>17</burner_block_gpio>
+        <burner_block_active_low>true</burner_block_active_low>
+        <dhw_low_temp>32</dhw_low_temp>
+        <party_temp>30</party_temp>
+    </fireplace>
     <device>
         <manufacturer>Viessmann</manufacturer>
         <model>Vitodens 222</model>

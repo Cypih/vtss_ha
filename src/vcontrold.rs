@@ -16,18 +16,25 @@ pub struct VcontroldClient {
     circuit: String,
 }
 
-#[derive(Debug, Default)]
-pub struct Readings {
-    pub current_temp: Option<f32>,
-    pub target_temp: Option<f32>,
-    pub outside_temp: Option<f32>,
-    pub mode: Option<String>,
+/// One value read from the boiler. Each is a separate vclient call (a few seconds
+/// over Optolink), so the caller can handle other events between reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reading {
+    /// Flow temperature of the circuit; shown as the thermostat's current temperature.
+    FlowTemp,
+    RoomSetpoint,
+    OutsideTemp,
+    Mode,
+    HotWaterTemp,
+    HotWaterSetpoint,
+    PartyMode,
 }
 
-#[derive(Debug, Default)]
-pub struct HotWaterReadings {
-    pub current_temp: Option<f32>,
-    pub target_temp: Option<f32>,
+#[derive(Debug, PartialEq)]
+pub enum Value {
+    Temp(f32),
+    Text(String),
+    Flag(bool),
 }
 
 impl VcontroldClient {
@@ -66,43 +73,38 @@ impl VcontroldClient {
         Ok(stdout)
     }
 
-    async fn read_temp(&self, command: &str) -> Option<f32> {
-        match self.execute(command).await {
-            Ok(out) => parse_temp(&out).or_else(|| {
-                warn!("No temperature in '{}' response: {}", command, out.trim());
-                None
-            }),
+    fn read_command(&self, reading: Reading) -> String {
+        let c = &self.circuit;
+        match reading {
+            Reading::FlowTemp => format!("getTempVList{c}"),
+            Reading::RoomSetpoint => format!("getTempRaumNorSoll{c}"),
+            Reading::OutsideTemp => "getTempA".to_owned(),
+            Reading::Mode => format!("getBetriebArt{c}"),
+            Reading::HotWaterTemp => "getTempWWist".to_owned(),
+            Reading::HotWaterSetpoint => "getTempWWsoll".to_owned(),
+            Reading::PartyMode => format!("getBetriebParty{c}"),
+        }
+    }
+
+    /// Read one value. Failures are logged and returned as `None`.
+    pub async fn read(&self, reading: Reading) -> Option<Value> {
+        let command = self.read_command(reading);
+        let out = match self.execute(&command).await {
+            Ok(out) => out,
             Err(e) => {
                 warn!("{:#}", e);
-                None
+                return None;
             }
+        };
+        let value = match reading {
+            Reading::Mode => parse_mode(&out).map(Value::Text),
+            Reading::PartyMode => parse_flag(&out).map(Value::Flag),
+            _ => parse_temp(&out).map(Value::Temp),
+        };
+        if value.is_none() {
+            warn!("Unexpected '{}' response: {}", command, out.trim());
         }
-    }
-
-    /// Read everything the thermostat entity needs. Failed reads are logged and left as `None`.
-    pub async fn read_all(&self) -> Readings {
-        let c = &self.circuit;
-        Readings {
-            // Flow temperature of the circuit; the Vitodens has no room sensor here.
-            current_temp: self.read_temp(&format!("getTempVList{c}")).await,
-            target_temp: self.read_temp(&format!("getTempRaumNorSoll{c}")).await,
-            outside_temp: self.read_temp("getTempA").await,
-            mode: match self.execute(&format!("getBetriebArt{c}")).await {
-                Ok(out) => parse_mode(&out),
-                Err(e) => {
-                    warn!("{:#}", e);
-                    None
-                }
-            },
-        }
-    }
-
-    /// Read the domestic hot water temperature and its setpoint.
-    pub async fn read_hot_water(&self) -> HotWaterReadings {
-        HotWaterReadings {
-            current_temp: self.read_temp("getTempWWist").await,
-            target_temp: self.read_temp("getTempWWsoll").await,
-        }
+        value
     }
 
     /// Set the normal room temperature setpoint of the configured circuit.
@@ -114,6 +116,16 @@ impl VcontroldClient {
     /// Set the domestic hot water setpoint (the boiler only stores whole degrees).
     pub async fn set_hot_water_temp(&self, temp: u8) -> Result<()> {
         self.set(&format!("setTempWWsoll {}", temp)).await
+    }
+
+    pub async fn set_party_mode(&self, on: bool) -> Result<()> {
+        self.set(&format!("setBetriebParty{} {}", self.circuit, u8::from(on)))
+            .await
+    }
+
+    pub async fn set_party_temp(&self, temp: u8) -> Result<()> {
+        self.set(&format!("setTempParty{} {}", self.circuit, temp))
+            .await
     }
 
     async fn set(&self, command: &str) -> Result<()> {
@@ -147,6 +159,20 @@ fn parse_mode(output: &str) -> Option<String> {
         .map(str::trim)
         .find(|l| !l.is_empty() && !l.ends_with(':'))
         .map(str::to_owned)
+}
+
+/// Parse an on/off value such as "getBetriebPartyM2:\n0".
+fn parse_flag(output: &str) -> Option<bool> {
+    if is_error(output) {
+        return None;
+    }
+    output
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.ends_with(':'))?
+        .parse::<f32>()
+        .ok()
+        .map(|v| v != 0.0)
 }
 
 fn check_set_response(output: &str) -> Result<()> {
@@ -198,8 +224,18 @@ mod tests {
     }
 
     #[test]
+    fn parses_flag() {
+        assert_eq!(parse_flag("getBetriebPartyM2:\n0\n"), Some(false));
+        assert_eq!(parse_flag("getBetriebPartyM2:\n1\n"), Some(true));
+        assert_eq!(parse_flag("SRV ERR: command unknown\n"), None);
+        assert_eq!(parse_flag("getBetriebPartyM2:\n"), None);
+    }
+
+    #[test]
     fn checks_set_response() {
         assert!(check_set_response("setTempRaumNorSollM2 21:\nOK\n").is_ok());
+        // As logged by checker.sh on the real boiler.
+        assert!(check_set_response("setBetriebPartyM2 1:\nOK\n").is_ok());
         assert!(check_set_response("SRV ERR: command unknown\n").is_err());
         assert!(check_set_response("setTempRaumNorSollM2 21:\n???\n").is_err());
     }

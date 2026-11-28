@@ -1,20 +1,26 @@
 mod config;
+mod fireplace;
+mod gpio;
 mod homeassistant;
+mod mqtt;
 mod vcontrold;
 
 use anyhow::Result;
-use log::{error, info, warn};
+use log::{debug, error, info, warn};
 use rumqttc::{AsyncClient, Event, EventLoop, LastWill, MqttOptions, Outgoing, Packet, QoS};
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::{interval, sleep, timeout, Interval, MissedTickBehavior};
 
 use config::Config;
+use fireplace::Fireplace;
 use homeassistant::{
     Topics, WaterHeaterTopics, MODES, PAYLOAD_OFFLINE, PAYLOAD_ONLINE, WATER_HEATER_MODE,
 };
-use vcontrold::VcontroldClient;
+use mqtt::{publish, subscribe};
+use vcontrold::{Reading, Value, VcontroldClient};
 
 const DEFAULT_CONFIG_PATH: &str = "config.xml";
 
@@ -24,18 +30,16 @@ enum MqttEvent {
     Message { topic: String, payload: Vec<u8> },
 }
 
-/// State of the optional hot water (water_heater) entity.
+/// The optional hot water (water_heater) entity.
 struct HotWater {
     topics: WaterHeaterTopics,
     discovery: String,
     min_temp: f32,
     max_temp: f32,
-    current_temp: Option<f32>,
-    target_temp: Option<f32>,
 }
 
-/// Bridges the heating circuit (climate entity) and, optionally, hot water
-/// (water_heater entity) between vcontrold and Home Assistant.
+/// Bridges the heating circuit (climate entity), hot water (water_heater entity)
+/// and the fireplace interlock between vcontrold, GPIO and Home Assistant.
 struct Bridge {
     client: AsyncClient,
     config: Config,
@@ -44,20 +48,14 @@ struct Bridge {
     current_temp: f32,
     target_temp: f32,
     mode: String,
+    outside_temp: Option<f32>,
+    boiler_mode: Option<String>,
     hot_water: Option<HotWater>,
-}
-
-/// Publish a retained message; failures only happen when the client is shutting down.
-async fn publish(client: &AsyncClient, topic: &str, payload: impl Into<Vec<u8>>) {
-    if let Err(e) = client.publish(topic, QoS::AtLeastOnce, true, payload).await {
-        error!("Failed to publish to {}: {}", topic, e);
-    }
-}
-
-async fn subscribe(client: &AsyncClient, topic: &str) {
-    if let Err(e) = client.subscribe(topic, QoS::AtLeastOnce).await {
-        error!("Failed to subscribe to {}: {}", topic, e);
-    }
+    hot_water_temp: Option<f32>,
+    hot_water_setpoint: Option<f32>,
+    fireplace: Option<Fireplace>,
+    /// Readings of the current poll that are still to be done, one vclient call each.
+    poll_queue: VecDeque<Reading>,
 }
 
 /// Parse a setpoint sent by Home Assistant and check it against the allowed range.
@@ -69,7 +67,7 @@ fn parse_setpoint(value: &str, min: f32, max: f32) -> Option<f32> {
 }
 
 impl Bridge {
-    fn new(client: AsyncClient, config: Config) -> Self {
+    fn new(client: AsyncClient, config: Config) -> Result<Self> {
         let topics = Topics::new(&config);
         let vcontrold = config.vcontrold_enabled().map(VcontroldClient::new);
         let hot_water = config.water_heater_enabled().map(|w| {
@@ -84,25 +82,33 @@ impl Bridge {
                 topics: wh_topics,
                 min_temp: w.min_temp,
                 max_temp: w.max_temp,
-                current_temp: None,
-                target_temp: None,
             }
         });
+        let fireplace = config
+            .fireplace_enabled()
+            .map(|f| Fireplace::new(&config, f, &topics.availability))
+            .transpose()?;
         let t = &config.thermostat;
-        Self {
+        Ok(Self {
             current_temp: t.initial_current_temp,
             target_temp: t.initial_target_temp,
             mode: t.initial_mode.clone(),
+            outside_temp: None,
+            boiler_mode: None,
             client,
             topics,
             vcontrold,
             hot_water,
+            hot_water_temp: None,
+            hot_water_setpoint: None,
+            fireplace,
+            poll_queue: VecDeque::new(),
             config,
-        }
+        })
     }
 
     /// Runs after every (re)connect: the broker may have lost our session and retained state.
-    async fn on_connected(&self) {
+    async fn on_connected(&mut self) {
         info!("Connected to MQTT broker, announcing entities");
         let c = &self.client;
         let t = &self.topics;
@@ -126,14 +132,18 @@ impl Bridge {
         if let Some(hw) = &self.hot_water {
             publish(c, &hw.topics.discovery, hw.discovery.as_str()).await;
             publish(c, &hw.topics.mode_state, WATER_HEATER_MODE).await;
-            if let Some(current) = hw.current_temp {
+            if let Some(current) = self.hot_water_temp {
                 publish(c, &hw.topics.current_temp, current.to_string()).await;
             }
-            if let Some(target) = hw.target_temp {
+            if let Some(target) = self.hot_water_setpoint {
                 publish(c, &hw.topics.target_temp_state, target.to_string()).await;
             }
             subscribe(c, &hw.topics.target_temp_command).await;
             info!("Hot water commands on {}", hw.topics.target_temp_command);
+        }
+
+        if let Some(fp) = self.fireplace.as_mut() {
+            fp.on_connected(c).await;
         }
     }
 
@@ -150,6 +160,13 @@ impl Bridge {
             .is_some_and(|hw| topic == hw.topics.target_temp_command)
         {
             self.set_hot_water_temp(value).await;
+        } else if let Some(fp) = self.fireplace.as_mut() {
+            if !fp
+                .on_message(&self.client, self.vcontrold.as_ref(), topic, value)
+                .await
+            {
+                warn!("Ignoring message on unexpected topic {}", topic);
+            }
         } else {
             warn!("Ignoring message on unexpected topic {}", topic);
         }
@@ -202,7 +219,7 @@ impl Bridge {
     }
 
     async fn set_hot_water_temp(&mut self, value: &str) {
-        let Some(hw) = self.hot_water.as_mut() else {
+        let Some(hw) = &self.hot_water else {
             return;
         };
         let Some(temp) = parse_setpoint(value, hw.min_temp, hw.max_temp) else {
@@ -219,7 +236,7 @@ impl Bridge {
         if let Some(vclient) = &self.vcontrold {
             if let Err(e) = vclient.set_hot_water_temp(temp as u8).await {
                 error!("Failed to set hot water temperature on heater: {:#}", e);
-                if let Some(old) = hw.target_temp {
+                if let Some(old) = self.hot_water_setpoint {
                     publish(&self.client, &hw.topics.target_temp_state, old.to_string()).await;
                 }
                 return;
@@ -227,61 +244,120 @@ impl Bridge {
             info!("Hot water setpoint set to {}°C", temp);
         }
 
-        hw.target_temp = Some(temp);
+        self.hot_water_setpoint = Some(temp);
         publish(&self.client, &hw.topics.target_temp_state, temp.to_string()).await;
     }
 
-    async fn poll_heater(&mut self) {
-        let Some(vclient) = &self.vcontrold else {
+    /// Start a poll: queue every reading the enabled entities need.
+    fn queue_poll(&mut self) {
+        if self.vcontrold.is_none() {
             return;
-        };
-        let r = vclient.read_all().await;
-        info!(
-            "Heater: flow {}, setpoint {}, outside {}, mode {}",
-            fmt_temp(r.current_temp),
-            fmt_temp(r.target_temp),
-            fmt_temp(r.outside_temp),
-            r.mode.as_deref().unwrap_or("n/a")
-        );
-
-        if let Some(current) = r.current_temp {
-            self.current_temp = current;
-            publish(&self.client, &self.topics.current_temp, current.to_string()).await;
         }
-        if let Some(target) = r.target_temp {
-            self.target_temp = target;
-            publish(
-                &self.client,
-                &self.topics.target_temp_state,
-                target.to_string(),
-            )
-            .await;
+        if !self.poll_queue.is_empty() {
+            debug!("Previous poll still running, skipping this one");
+            return;
         }
-
-        if let Some(hw) = self.hot_water.as_mut() {
-            let r = vclient.read_hot_water().await;
-            info!(
-                "Hot water: actual {}, setpoint {}",
-                fmt_temp(r.current_temp),
-                fmt_temp(r.target_temp)
-            );
-            if let Some(current) = r.current_temp {
-                hw.current_temp = Some(current);
-                publish(&self.client, &hw.topics.current_temp, current.to_string()).await;
-            }
-            if let Some(target) = r.target_temp {
-                hw.target_temp = Some(target);
-                publish(
-                    &self.client,
-                    &hw.topics.target_temp_state,
-                    target.to_string(),
-                )
-                .await;
-            }
+        self.poll_queue.extend([
+            Reading::FlowTemp,
+            Reading::RoomSetpoint,
+            Reading::OutsideTemp,
+            Reading::Mode,
+        ]);
+        // The fireplace interlock needs hot water values even without the water_heater entity.
+        if self.hot_water.is_some() || self.fireplace.is_some() {
+            self.poll_queue
+                .extend([Reading::HotWaterTemp, Reading::HotWaterSetpoint]);
+        }
+        if self.fireplace.is_some() {
+            self.poll_queue.push_back(Reading::PartyMode);
         }
     }
 
-    async fn go_offline(&self) {
+    fn poll_pending(&self) -> bool {
+        !self.poll_queue.is_empty()
+    }
+
+    /// Do the next reading of the current poll.
+    async fn poll_step(&mut self) {
+        let (Some(reading), Some(vclient)) = (self.poll_queue.pop_front(), &self.vcontrold) else {
+            return;
+        };
+        if let Some(value) = vclient.read(reading).await {
+            self.apply(reading, value).await;
+        }
+        if self.poll_queue.is_empty() {
+            self.log_poll_summary();
+        }
+    }
+
+    async fn apply(&mut self, reading: Reading, value: Value) {
+        let c = &self.client;
+        match (reading, value) {
+            (Reading::FlowTemp, Value::Temp(t)) => {
+                self.current_temp = t;
+                publish(c, &self.topics.current_temp, t.to_string()).await;
+            }
+            (Reading::RoomSetpoint, Value::Temp(t)) => {
+                self.target_temp = t;
+                publish(c, &self.topics.target_temp_state, t.to_string()).await;
+            }
+            (Reading::OutsideTemp, Value::Temp(t)) => self.outside_temp = Some(t),
+            (Reading::Mode, Value::Text(m)) => self.boiler_mode = Some(m),
+            (Reading::HotWaterTemp, Value::Temp(t)) => {
+                self.hot_water_temp = Some(t);
+                if let Some(hw) = &self.hot_water {
+                    publish(c, &hw.topics.current_temp, t.to_string()).await;
+                }
+            }
+            (Reading::HotWaterSetpoint, Value::Temp(t)) => {
+                self.hot_water_setpoint = Some(t);
+                if let Some(hw) = &self.hot_water {
+                    publish(c, &hw.topics.target_temp_state, t.to_string()).await;
+                }
+            }
+            (Reading::PartyMode, Value::Flag(on)) => {
+                if let Some(fp) = self.fireplace.as_mut() {
+                    fp.on_party_reading(c, on).await;
+                }
+            }
+            (reading, value) => warn!("Unexpected value {:?} for {:?}", value, reading),
+        }
+    }
+
+    fn log_poll_summary(&self) {
+        let mut summary = format!(
+            "Heater: flow {}, setpoint {}, outside {}, mode {}",
+            fmt_temp(Some(self.current_temp)),
+            fmt_temp(Some(self.target_temp)),
+            fmt_temp(self.outside_temp),
+            self.boiler_mode.as_deref().unwrap_or("n/a")
+        );
+        if self.hot_water.is_some() || self.fireplace.is_some() {
+            summary += &format!(
+                "; hot water {} (setpoint {})",
+                fmt_temp(self.hot_water_temp),
+                fmt_temp(self.hot_water_setpoint)
+            );
+        }
+        info!("{}", summary);
+    }
+
+    async fn fireplace_tick(&mut self) {
+        if let Some(fp) = self.fireplace.as_mut() {
+            fp.tick(
+                &self.client,
+                self.vcontrold.as_ref(),
+                self.hot_water_temp,
+                self.hot_water_setpoint,
+            )
+            .await;
+        }
+    }
+
+    async fn shutdown(&mut self) {
+        if let Some(fp) = self.fireplace.as_mut() {
+            fp.release();
+        }
         publish(&self.client, &self.topics.availability, PAYLOAD_OFFLINE).await;
         if let Err(e) = self.client.disconnect().await {
             error!("Failed to disconnect: {}", e);
@@ -331,13 +407,19 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
-async fn next_poll(ticker: &mut Option<Interval>) {
+async fn next_tick(ticker: &mut Option<Interval>) {
     match ticker {
         Some(t) => {
             t.tick().await;
         }
         None => std::future::pending().await,
     }
+}
+
+fn ticker(period: Duration, missed: MissedTickBehavior) -> Interval {
+    let mut t = interval(period);
+    t.set_missed_tick_behavior(missed);
+    t
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -360,22 +442,32 @@ async fn main() -> Result<()> {
         ),
         None => info!("Hot water entity disabled"),
     }
+    if let Some(f) = config.fireplace_enabled() {
+        info!(
+            "Fireplace interlock enabled in {} mode (burning GPIO {}, overheat GPIO {}, burner block GPIO {})",
+            f.mode, f.burning_gpio, f.overheat_gpio, f.burner_block_gpio
+        );
+    }
 
-    let mut ticker = match config.vcontrold_enabled() {
+    let mut poll_ticker = match config.vcontrold_enabled() {
         Some(v) => {
             info!(
                 "vcontrold enabled: circuit {}, polling every {}s",
                 v.circuit, v.poll_interval_secs
             );
-            let mut t = interval(Duration::from_secs(v.poll_interval_secs));
-            t.set_missed_tick_behavior(MissedTickBehavior::Delay);
-            Some(t)
+            Some(ticker(
+                Duration::from_secs(v.poll_interval_secs),
+                MissedTickBehavior::Delay,
+            ))
         }
         None => {
             info!("vcontrold disabled, using static initial values");
             None
         }
     };
+    let mut fireplace_ticker = config
+        .fireplace_enabled()
+        .map(|_| ticker(Duration::from_secs(1), MissedTickBehavior::Skip));
 
     let mut options = MqttOptions::new(&config.mqtt.client_id, &config.mqtt.host, config.mqtt.port);
     options.set_credentials(&config.mqtt.username, &config.mqtt.password);
@@ -388,28 +480,32 @@ async fn main() -> Result<()> {
         true,
     ));
 
-    let (client, eventloop) = AsyncClient::new(options, 32);
+    let (client, eventloop) = AsyncClient::new(options, 64);
+    let mut bridge = Bridge::new(client, config)?;
     let (tx, mut events) = mpsc::unbounded_channel();
     let event_task = tokio::spawn(run_event_loop(eventloop, tx));
-
-    let mut bridge = Bridge::new(client, config);
     let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
 
+    // Each branch does at most one vclient call, so the fireplace loop and MQTT
+    // commands are handled between the readings of a poll.
     loop {
         tokio::select! {
+            biased;
+            _ = &mut shutdown => break,
             event = events.recv() => match event {
                 Some(MqttEvent::Connected) => bridge.on_connected().await,
                 Some(MqttEvent::Message { topic, payload }) => bridge.on_message(&topic, &payload).await,
                 None => anyhow::bail!("MQTT event loop stopped unexpectedly"),
             },
-            _ = next_poll(&mut ticker) => bridge.poll_heater().await,
-            _ = &mut shutdown => break,
+            _ = next_tick(&mut fireplace_ticker) => bridge.fireplace_tick().await,
+            _ = next_tick(&mut poll_ticker) => bridge.queue_poll(),
+            _ = std::future::ready(()), if bridge.poll_pending() => bridge.poll_step().await,
         }
     }
 
     info!("Shutting down");
-    bridge.go_offline().await;
+    bridge.shutdown().await;
     let _ = timeout(Duration::from_secs(3), event_task).await;
     Ok(())
 }

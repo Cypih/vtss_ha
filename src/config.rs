@@ -8,6 +8,7 @@ pub struct Config {
     pub mqtt: MqttConfig,
     pub thermostat: ThermostatConfig,
     pub water_heater: Option<WaterHeaterConfig>,
+    pub fireplace: Option<FireplaceConfig>,
     pub device: DeviceConfig,
     pub vcontrold: Option<VcontroldConfig>,
 }
@@ -43,6 +44,32 @@ pub struct WaterHeaterConfig {
     pub topic_prefix: String,
     pub min_temp: f32,
     pub max_temp: f32,
+}
+
+/// Interlock with a water-jacketed fireplace (GPIO inputs and burner block relay).
+#[derive(Debug, Deserialize)]
+pub struct FireplaceConfig {
+    pub enabled: bool,
+    /// "shadow" (only observe and report) or "active" (drive the relay and party mode).
+    pub mode: String,
+    pub unique_id: String,
+    pub topic_prefix: String,
+    pub burning_gpio: u32,
+    pub burning_active_low: bool,
+    pub overheat_gpio: u32,
+    pub overheat_active_low: bool,
+    pub burner_block_gpio: u32,
+    pub burner_block_active_low: bool,
+    /// Initial hot water low limit; can be changed from Home Assistant.
+    pub dhw_low_temp: f32,
+    /// Party mode room temperature used to draw heat away on overheat.
+    pub party_temp: u8,
+}
+
+impl FireplaceConfig {
+    pub fn is_active(&self) -> bool {
+        self.mode == "active"
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -106,6 +133,38 @@ impl Config {
                 "water_heater.topic_prefix must differ from thermostat.topic_prefix"
             );
         }
+        if let Some(f) = self.fireplace.as_ref().filter(|f| f.enabled) {
+            anyhow::ensure!(
+                f.mode == "shadow" || f.mode == "active",
+                "fireplace.mode must be 'shadow' or 'active'"
+            );
+            anyhow::ensure!(
+                self.vcontrold_enabled().is_some(),
+                "fireplace needs vcontrold enabled (hot water temperature and party mode)"
+            );
+            let pins = [f.burning_gpio, f.overheat_gpio, f.burner_block_gpio];
+            anyhow::ensure!(
+                pins[0] != pins[1] && pins[0] != pins[2] && pins[1] != pins[2],
+                "fireplace GPIO numbers must be different"
+            );
+            let (min, max) = crate::fireplace::DHW_LOW_RANGE;
+            anyhow::ensure!(
+                (min..=max).contains(&f.dhw_low_temp),
+                "fireplace.dhw_low_temp must be within {min}..{max}"
+            );
+            anyhow::ensure!(
+                (10..=35).contains(&f.party_temp),
+                "fireplace.party_temp must be within 10..35"
+            );
+            let other_prefixes = [
+                Some(&t.topic_prefix),
+                self.water_heater.as_ref().map(|w| &w.topic_prefix),
+            ];
+            anyhow::ensure!(
+                !other_prefixes.contains(&Some(&f.topic_prefix)),
+                "fireplace.topic_prefix must differ from the other entities"
+            );
+        }
         if let Some(v) = &self.vcontrold {
             anyhow::ensure!(
                 v.poll_interval_secs > 0,
@@ -118,6 +177,11 @@ impl Config {
     /// Hot water settings, only when the section exists and is enabled.
     pub fn water_heater_enabled(&self) -> Option<&WaterHeaterConfig> {
         self.water_heater.as_ref().filter(|w| w.enabled)
+    }
+
+    /// Fireplace interlock settings, only when the section exists and is enabled.
+    pub fn fireplace_enabled(&self) -> Option<&FireplaceConfig> {
+        self.fireplace.as_ref().filter(|f| f.enabled)
     }
 
     /// vcontrold settings, only when the section exists and is enabled.
@@ -172,6 +236,60 @@ mod tests {
             "<unique_id>vitodens222_thermo_01</unique_id>",
         );
         assert!(Config::parse(&xml).is_err());
+    }
+
+    fn with_fireplace_enabled() -> String {
+        let start = EXAMPLE.find("<fireplace>").unwrap();
+        let (head, tail) = EXAMPLE.split_at(start);
+        format!(
+            "{}{}",
+            head,
+            tail.replacen("<enabled>false</enabled>", "<enabled>true</enabled>", 1)
+        )
+    }
+
+    #[test]
+    fn fireplace_is_disabled_in_example_and_parses_when_enabled() {
+        assert!(Config::parse(EXAMPLE)
+            .unwrap()
+            .fireplace_enabled()
+            .is_none());
+        let config = Config::parse(&with_fireplace_enabled()).unwrap();
+        let f = config.fireplace_enabled().unwrap();
+        assert!(!f.is_active());
+        assert_eq!(
+            (f.burning_gpio, f.overheat_gpio, f.burner_block_gpio),
+            (8, 7, 17)
+        );
+        assert!(f.burning_active_low && f.overheat_active_low && f.burner_block_active_low);
+        assert_eq!((f.dhw_low_temp, f.party_temp), (32.0, 30));
+    }
+
+    #[test]
+    fn rejects_invalid_fireplace_settings() {
+        let xml = with_fireplace_enabled();
+        for (from, to) in [
+            ("<mode>shadow</mode>", "<mode>on</mode>"),
+            (
+                "<overheat_gpio>7</overheat_gpio>",
+                "<overheat_gpio>8</overheat_gpio>",
+            ),
+            (
+                "<dhw_low_temp>32</dhw_low_temp>",
+                "<dhw_low_temp>70</dhw_low_temp>",
+            ),
+            (
+                "<topic_prefix>home/fireplace1</topic_prefix>",
+                "<topic_prefix>home/dhw1</topic_prefix>",
+            ),
+            (
+                "<vcontrold>\n        <enabled>true</enabled>",
+                "<vcontrold>\n        <enabled>false</enabled>",
+            ),
+        ] {
+            assert!(xml.contains(from), "{from}");
+            assert!(Config::parse(&xml.replace(from, to)).is_err(), "{to}");
+        }
     }
 
     #[test]

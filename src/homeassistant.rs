@@ -1,6 +1,7 @@
 use serde::Serialize;
+use serde_json::json;
 
-use crate::config::{Config, WaterHeaterConfig};
+use crate::config::{Config, FireplaceConfig, WaterHeaterConfig};
 
 pub const PAYLOAD_ONLINE: &str = "online";
 pub const PAYLOAD_OFFLINE: &str = "offline";
@@ -63,7 +64,41 @@ impl WaterHeaterTopics {
     }
 }
 
-/// Device block shared by both entities, so Home Assistant groups them under one device.
+/// MQTT topics of the fireplace interlock entities.
+pub struct FireplaceTopics {
+    pub prefix: String,
+    pub burning: String,
+    pub overheat: String,
+    pub burner_blocked: String,
+    pub state: String,
+    pub party_state: String,
+    pub party_command: String,
+    pub blocking_state: String,
+    pub blocking_command: String,
+    pub dhw_low_state: String,
+    pub dhw_low_command: String,
+}
+
+impl FireplaceTopics {
+    pub fn new(f: &FireplaceConfig) -> Self {
+        let p = &f.topic_prefix;
+        Self {
+            prefix: p.clone(),
+            burning: format!("{p}/burning"),
+            overheat: format!("{p}/overheat"),
+            burner_blocked: format!("{p}/burner_blocked"),
+            state: format!("{p}/state"),
+            party_state: format!("{p}/party"),
+            party_command: format!("{p}/party/set"),
+            blocking_state: format!("{p}/blocking"),
+            blocking_command: format!("{p}/blocking/set"),
+            dhw_low_state: format!("{p}/dhw_low"),
+            dhw_low_command: format!("{p}/dhw_low/set"),
+        }
+    }
+}
+
+/// Device block shared by all entities, so Home Assistant groups them under one device.
 #[derive(Debug, Serialize)]
 struct Device<'a> {
     identifiers: [&'a str; 1],
@@ -149,6 +184,78 @@ pub fn discovery_payload(config: &Config, topics: &Topics) -> String {
     serde_json::to_string(&payload).expect("discovery payload is always serializable")
 }
 
+/// Discovery messages (topic, payload) for the fireplace interlock entities.
+pub fn fireplace_discovery(
+    config: &Config,
+    f: &FireplaceConfig,
+    t: &FireplaceTopics,
+    availability_topic: &str,
+    states: &[&str],
+) -> Vec<(String, String)> {
+    let (dhw_min, dhw_max) = crate::fireplace::DHW_LOW_RANGE;
+    let interlock_name = if f.is_active() {
+        "Fireplace interlock"
+    } else {
+        "Fireplace interlock (shadow)"
+    };
+    let entities = [
+        (
+            "binary_sensor",
+            "burning",
+            json!({"name": "Fireplace burning", "state_topic": t.burning, "device_class": "heat"}),
+        ),
+        (
+            "binary_sensor",
+            "overheat",
+            json!({"name": "Fireplace overheat", "state_topic": t.overheat, "device_class": "problem"}),
+        ),
+        (
+            "binary_sensor",
+            "burner_blocked",
+            json!({"name": "Burner blocked", "state_topic": t.burner_blocked, "icon": "mdi:fire-off"}),
+        ),
+        (
+            "sensor",
+            "interlock",
+            json!({"name": interlock_name, "state_topic": t.state, "device_class": "enum", "options": states}),
+        ),
+        (
+            "switch",
+            "party",
+            json!({"name": "Party mode", "state_topic": t.party_state, "command_topic": t.party_command, "icon": "mdi:party-popper"}),
+        ),
+        (
+            "switch",
+            "blocking",
+            json!({"name": "Block burner while fireplace burns", "state_topic": t.blocking_state,
+                   "command_topic": t.blocking_command, "retain": true, "icon": "mdi:fireplace"}),
+        ),
+        (
+            "number",
+            "dhw_low",
+            json!({"name": "Hot water low limit", "state_topic": t.dhw_low_state,
+                   "command_topic": t.dhw_low_command, "retain": true, "min": dhw_min, "max": dhw_max,
+                   "step": 1, "unit_of_measurement": "°C", "mode": "box"}),
+        ),
+    ];
+    let device = serde_json::to_value(Device::new(config)).expect("device is serializable");
+    entities
+        .into_iter()
+        .map(|(component, key, mut payload)| {
+            let unique_id = format!("{}_{}", f.unique_id, key);
+            payload["unique_id"] = json!(unique_id);
+            payload["availability_topic"] = json!(availability_topic);
+            payload["payload_available"] = json!(PAYLOAD_ONLINE);
+            payload["payload_not_available"] = json!(PAYLOAD_OFFLINE);
+            payload["device"] = device.clone();
+            (
+                format!("homeassistant/{component}/{unique_id}/config"),
+                payload.to_string(),
+            )
+        })
+        .collect()
+}
+
 pub fn water_heater_discovery_payload(
     config: &Config,
     w: &WaterHeaterConfig,
@@ -198,6 +305,44 @@ mod tests {
         assert_eq!(json["avty_t"], "home/thermo1/status");
         assert_eq!(json["uniq_id"], "vitodens222_thermo_01");
         assert_eq!(json["modes"], serde_json::json!(["off", "heat"]));
+    }
+
+    #[test]
+    fn fireplace_discovery_covers_all_entities() {
+        let xml = include_str!("../config.xml.example").replace(
+            "<enabled>false</enabled>\n        <mode>shadow</mode>",
+            "<enabled>true</enabled>\n        <mode>shadow</mode>",
+        );
+        let config = Config::parse(&xml).unwrap();
+        let f = config.fireplace_enabled().unwrap();
+        let topics = FireplaceTopics::new(f);
+        let messages = fireplace_discovery(&config, f, &topics, "home/thermo1/status", &["idle"]);
+
+        let discovery: Vec<&str> = messages.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(
+            discovery,
+            [
+                "homeassistant/binary_sensor/vitodens222_fireplace_01_burning/config",
+                "homeassistant/binary_sensor/vitodens222_fireplace_01_overheat/config",
+                "homeassistant/binary_sensor/vitodens222_fireplace_01_burner_blocked/config",
+                "homeassistant/sensor/vitodens222_fireplace_01_interlock/config",
+                "homeassistant/switch/vitodens222_fireplace_01_party/config",
+                "homeassistant/switch/vitodens222_fireplace_01_blocking/config",
+                "homeassistant/number/vitodens222_fireplace_01_dhw_low/config",
+            ]
+        );
+        let climate: serde_json::Value =
+            serde_json::from_str(&discovery_payload(&config, &Topics::new(&config))).unwrap();
+        for (_, payload) in &messages {
+            let json: serde_json::Value = serde_json::from_str(payload).unwrap();
+            assert_eq!(json["availability_topic"], "home/thermo1/status");
+            assert_eq!(json["device"], climate["device"]);
+        }
+        let number: serde_json::Value = serde_json::from_str(&messages[6].1).unwrap();
+        assert_eq!(number["command_topic"], "home/fireplace1/dhw_low/set");
+        assert_eq!(number["retain"], true);
+        let interlock: serde_json::Value = serde_json::from_str(&messages[3].1).unwrap();
+        assert_eq!(interlock["name"], "Fireplace interlock (shadow)");
     }
 
     #[test]
