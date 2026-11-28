@@ -1,6 +1,6 @@
 [package]
 name = "vtss_ha"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Home Assistant MQTT thermostat bridge for Viessmann Vitodens 222 via vcontrold"
 license = "MIT"

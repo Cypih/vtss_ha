@@ -18,6 +18,16 @@
         <initial_target_temp>21.0</initial_target_temp>
         <initial_mode>heat</initial_mode>
     </thermostat>
+    <!-- Optional: domestic hot water as a Home Assistant water_heater entity.
+         Uses getTempWWist / getTempWWsoll / setTempWWsoll (whole degrees). -->
+    <water_heater>
+        <enabled>true</enabled>
+        <name>Vitodens 222 Hot Water</name>
+        <unique_id>vitodens222_dhw_01</unique_id>
+        <topic_prefix>home/dhw1</topic_prefix>
+        <min_temp>10</min_temp>
+        <max_temp>60</max_temp>
+    </water_heater>
     <device>
         <manufacturer>Viessmann</manufacturer>
         <model>Vitodens 222</model>

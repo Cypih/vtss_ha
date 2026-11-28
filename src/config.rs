@@ -7,6 +7,7 @@ use std::path::Path;
 pub struct Config {
     pub mqtt: MqttConfig,
     pub thermostat: ThermostatConfig,
+    pub water_heater: Option<WaterHeaterConfig>,
     pub device: DeviceConfig,
     pub vcontrold: Option<VcontroldConfig>,
 }
@@ -31,6 +32,17 @@ pub struct ThermostatConfig {
     pub initial_current_temp: f32,
     pub initial_target_temp: f32,
     pub initial_mode: String,
+}
+
+/// Domestic hot water, exposed as a Home Assistant water_heater entity.
+#[derive(Debug, Deserialize)]
+pub struct WaterHeaterConfig {
+    pub enabled: bool,
+    pub name: String,
+    pub unique_id: String,
+    pub topic_prefix: String,
+    pub min_temp: f32,
+    pub max_temp: f32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -77,6 +89,23 @@ impl Config {
             "thermostat.initial_mode must be one of {:?}",
             crate::homeassistant::MODES
         );
+        if let Some(w) = &self.water_heater {
+            // The boiler stores the hot water setpoint as a whole number of degrees.
+            anyhow::ensure!(
+                0.0 <= w.min_temp && w.min_temp < w.max_temp && w.max_temp <= 95.0,
+                "water_heater needs 0 <= min_temp < max_temp <= 95 (got {}..{})",
+                w.min_temp,
+                w.max_temp
+            );
+            anyhow::ensure!(
+                w.unique_id != t.unique_id,
+                "water_heater.unique_id must differ from thermostat.unique_id"
+            );
+            anyhow::ensure!(
+                w.topic_prefix != t.topic_prefix,
+                "water_heater.topic_prefix must differ from thermostat.topic_prefix"
+            );
+        }
         if let Some(v) = &self.vcontrold {
             anyhow::ensure!(
                 v.poll_interval_secs > 0,
@@ -84,6 +113,11 @@ impl Config {
             );
         }
         Ok(())
+    }
+
+    /// Hot water settings, only when the section exists and is enabled.
+    pub fn water_heater_enabled(&self) -> Option<&WaterHeaterConfig> {
+        self.water_heater.as_ref().filter(|w| w.enabled)
     }
 
     /// vcontrold settings, only when the section exists and is enabled.
@@ -112,6 +146,32 @@ mod tests {
         let xml = EXAMPLE.split("<vcontrold>").next().unwrap().to_owned() + "</config>";
         let config = Config::parse(&xml).unwrap();
         assert!(config.vcontrold_enabled().is_none());
+    }
+
+    #[test]
+    fn parses_water_heater() {
+        let config = Config::parse(EXAMPLE).unwrap();
+        let w = config.water_heater_enabled().unwrap();
+        assert_eq!(w.topic_prefix, "home/dhw1");
+        assert_eq!((w.min_temp, w.max_temp), (10.0, 60.0));
+    }
+
+    #[test]
+    fn water_heater_section_is_optional() {
+        let start = EXAMPLE.find("<water_heater>").unwrap();
+        let end = EXAMPLE.find("</water_heater>").unwrap() + "</water_heater>".len();
+        let xml = format!("{}{}", &EXAMPLE[..start], &EXAMPLE[end..]);
+        let config = Config::parse(&xml).unwrap();
+        assert!(config.water_heater_enabled().is_none());
+    }
+
+    #[test]
+    fn rejects_water_heater_sharing_thermostat_id() {
+        let xml = EXAMPLE.replace(
+            "<unique_id>vitodens222_dhw_01</unique_id>",
+            "<unique_id>vitodens222_thermo_01</unique_id>",
+        );
+        assert!(Config::parse(&xml).is_err());
     }
 
     #[test]

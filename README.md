@@ -1,7 +1,8 @@
 # vtss_ha — Vitodens 222 thermostat for Home Assistant
 
 A small Rust daemon that exposes a Viessmann Vitodens 222 heating circuit as a
-Home Assistant **climate** entity over MQTT. It talks to the boiler through
+Home Assistant **climate** entity, and optionally its domestic hot water as a
+**water_heater** entity, over MQTT. It talks to the boiler through
 [vcontrold](https://github.com/Cypih/vcontrold) and announces itself with MQTT
 discovery, so no Home Assistant YAML is needed.
 
@@ -27,8 +28,20 @@ Boiler ── Optolink ── USB serial ── Raspberry Pi ── vcontrold
 - Reconnects automatically and re-announces discovery, state and subscriptions
   after every reconnect (e.g. broker restart).
 
+### Hot water (optional)
+
+With a `<water_heater>` section, a second entity appears under the same device:
+
+- **current temperature** = actual hot water temperature (`getTempWWist`)
+- **target temperature** = hot water setpoint (`getTempWWsoll`), set with
+  `setTempWWsoll <temp>`. The boiler stores whole degrees, so values are rounded
+  and the entity uses a precision of 1 °C.
+- Same range check and revert-on-failure as the heating setpoint.
+- The mode is fixed to `gas`; hot water cannot be switched off from Home Assistant.
+- Shares the thermostat's `status` topic for availability.
+
 Without vcontrold (`<enabled>false</enabled>` or no `<vcontrold>` section) the
-entity just reflects the initial values and whatever Home Assistant sends.
+entities just reflect the initial values and whatever Home Assistant sends.
 
 ## Configuration
 
@@ -46,6 +59,10 @@ $EDITOR config.xml
 | | `topic_prefix` | Base for state/command topics, e.g. `home/thermo1` |
 | | `min_temp`, `max_temp`, `temp_step` | Setpoint range shown in HA |
 | | `initial_current_temp`, `initial_target_temp`, `initial_mode` | Values until the first poll (`initial_mode`: `heat` or `off`) |
+| `water_heater` (optional) | `enabled` | Turn the hot water entity on/off |
+| | `name`, `unique_id` | Entity name and HA unique id (must differ from the thermostat's) |
+| | `topic_prefix` | Base for hot water topics, e.g. `home/dhw1` |
+| | `min_temp`, `max_temp` | Setpoint range shown in HA (0..95 °C) |
 | `device` | `manufacturer`, `model`, `sw_version` | Device info in HA |
 | `vcontrold` (optional) | `enabled` | Turn the heater integration on/off |
 | | `vclient_path` | Path to the `vclient` binary |
@@ -130,6 +147,16 @@ With `topic_prefix` = `home/thermo1` and `unique_id` = `vitodens222_thermo_01`:
 | `home/thermo1/target_temp` | published, retained | °C |
 | `home/thermo1/set_mode` | subscribed | `heat` / `off` |
 | `home/thermo1/set_temp` | subscribed | °C |
+
+Hot water, with `topic_prefix` = `home/dhw1` and `unique_id` = `vitodens222_dhw_01`:
+
+| Topic | Direction | Payload |
+|---|---|---|
+| `homeassistant/water_heater/vitodens222_dhw_01/config` | published, retained | discovery JSON |
+| `home/dhw1/mode` | published, retained | `gas` |
+| `home/dhw1/current_temp` | published, retained | °C |
+| `home/dhw1/target_temp` | published, retained | °C (whole degrees) |
+| `home/dhw1/set_temp` | subscribed | °C |
 
 Manual testing:
 

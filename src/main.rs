@@ -11,7 +11,9 @@ use tokio::sync::mpsc;
 use tokio::time::{interval, sleep, timeout, Interval, MissedTickBehavior};
 
 use config::Config;
-use homeassistant::{Topics, MODES, PAYLOAD_OFFLINE, PAYLOAD_ONLINE};
+use homeassistant::{
+    Topics, WaterHeaterTopics, MODES, PAYLOAD_OFFLINE, PAYLOAD_ONLINE, WATER_HEATER_MODE,
+};
 use vcontrold::VcontroldClient;
 
 const DEFAULT_CONFIG_PATH: &str = "config.xml";
@@ -22,7 +24,19 @@ enum MqttEvent {
     Message { topic: String, payload: Vec<u8> },
 }
 
-struct Thermostat {
+/// State of the optional hot water (water_heater) entity.
+struct HotWater {
+    topics: WaterHeaterTopics,
+    discovery: String,
+    min_temp: f32,
+    max_temp: f32,
+    current_temp: Option<f32>,
+    target_temp: Option<f32>,
+}
+
+/// Bridges the heating circuit (climate entity) and, optionally, hot water
+/// (water_heater entity) between vcontrold and Home Assistant.
+struct Bridge {
     client: AsyncClient,
     config: Config,
     topics: Topics,
@@ -30,12 +44,50 @@ struct Thermostat {
     current_temp: f32,
     target_temp: f32,
     mode: String,
+    hot_water: Option<HotWater>,
 }
 
-impl Thermostat {
+/// Publish a retained message; failures only happen when the client is shutting down.
+async fn publish(client: &AsyncClient, topic: &str, payload: impl Into<Vec<u8>>) {
+    if let Err(e) = client.publish(topic, QoS::AtLeastOnce, true, payload).await {
+        error!("Failed to publish to {}: {}", topic, e);
+    }
+}
+
+async fn subscribe(client: &AsyncClient, topic: &str) {
+    if let Err(e) = client.subscribe(topic, QoS::AtLeastOnce).await {
+        error!("Failed to subscribe to {}: {}", topic, e);
+    }
+}
+
+/// Parse a setpoint sent by Home Assistant and check it against the allowed range.
+fn parse_setpoint(value: &str, min: f32, max: f32) -> Option<f32> {
+    value
+        .parse::<f32>()
+        .ok()
+        .filter(|t| (min..=max).contains(t))
+}
+
+impl Bridge {
     fn new(client: AsyncClient, config: Config) -> Self {
         let topics = Topics::new(&config);
         let vcontrold = config.vcontrold_enabled().map(VcontroldClient::new);
+        let hot_water = config.water_heater_enabled().map(|w| {
+            let wh_topics = WaterHeaterTopics::new(w);
+            HotWater {
+                discovery: homeassistant::water_heater_discovery_payload(
+                    &config,
+                    w,
+                    &wh_topics,
+                    &topics.availability,
+                ),
+                topics: wh_topics,
+                min_temp: w.min_temp,
+                max_temp: w.max_temp,
+                current_temp: None,
+                target_temp: None,
+            }
+        });
         let t = &config.thermostat;
         Self {
             current_temp: t.initial_current_temp,
@@ -44,44 +96,45 @@ impl Thermostat {
             client,
             topics,
             vcontrold,
+            hot_water,
             config,
-        }
-    }
-
-    /// Publish a retained message; failures only happen when the client is shutting down.
-    async fn publish(&self, topic: &str, payload: impl Into<Vec<u8>>) {
-        if let Err(e) = self
-            .client
-            .publish(topic, QoS::AtLeastOnce, true, payload)
-            .await
-        {
-            error!("Failed to publish to {}: {}", topic, e);
         }
     }
 
     /// Runs after every (re)connect: the broker may have lost our session and retained state.
     async fn on_connected(&self) {
-        info!("Connected to MQTT broker, announcing thermostat");
-        let discovery = homeassistant::discovery_payload(&self.config, &self.topics);
-        self.publish(&self.topics.discovery, discovery).await;
-        self.publish(&self.topics.availability, PAYLOAD_ONLINE)
-            .await;
-        self.publish(&self.topics.mode_state, self.mode.as_str())
-            .await;
-        self.publish(&self.topics.current_temp, self.current_temp.to_string())
-            .await;
-        self.publish(&self.topics.target_temp_state, self.target_temp.to_string())
-            .await;
-
-        for topic in [&self.topics.mode_command, &self.topics.target_temp_command] {
-            if let Err(e) = self.client.subscribe(topic, QoS::AtLeastOnce).await {
-                error!("Failed to subscribe to {}: {}", topic, e);
-            }
-        }
+        info!("Connected to MQTT broker, announcing entities");
+        let c = &self.client;
+        let t = &self.topics;
+        publish(
+            c,
+            &t.discovery,
+            homeassistant::discovery_payload(&self.config, t),
+        )
+        .await;
+        publish(c, &t.availability, PAYLOAD_ONLINE).await;
+        publish(c, &t.mode_state, self.mode.as_str()).await;
+        publish(c, &t.current_temp, self.current_temp.to_string()).await;
+        publish(c, &t.target_temp_state, self.target_temp.to_string()).await;
+        subscribe(c, &t.mode_command).await;
+        subscribe(c, &t.target_temp_command).await;
         info!(
-            "Listening for commands on {}/set_*",
+            "Thermostat commands on {}/set_*",
             self.config.thermostat.topic_prefix
         );
+
+        if let Some(hw) = &self.hot_water {
+            publish(c, &hw.topics.discovery, hw.discovery.as_str()).await;
+            publish(c, &hw.topics.mode_state, WATER_HEATER_MODE).await;
+            if let Some(current) = hw.current_temp {
+                publish(c, &hw.topics.current_temp, current.to_string()).await;
+            }
+            if let Some(target) = hw.target_temp {
+                publish(c, &hw.topics.target_temp_state, target.to_string()).await;
+            }
+            subscribe(c, &hw.topics.target_temp_command).await;
+            info!("Hot water commands on {}", hw.topics.target_temp_command);
+        }
     }
 
     async fn on_message(&mut self, topic: &str, payload: &[u8]) {
@@ -91,6 +144,12 @@ impl Thermostat {
             self.set_target_temp(value).await;
         } else if topic == self.topics.mode_command {
             self.set_mode(value).await;
+        } else if self
+            .hot_water
+            .as_ref()
+            .is_some_and(|hw| topic == hw.topics.target_temp_command)
+        {
+            self.set_hot_water_temp(value).await;
         } else {
             warn!("Ignoring message on unexpected topic {}", topic);
         }
@@ -98,15 +157,12 @@ impl Thermostat {
 
     async fn set_target_temp(&mut self, value: &str) {
         let t = &self.config.thermostat;
-        let temp = match value.parse::<f32>() {
-            Ok(temp) if (t.min_temp..=t.max_temp).contains(&temp) => temp,
-            _ => {
-                warn!(
-                    "Rejected target temperature '{}' (allowed {}..{})",
-                    value, t.min_temp, t.max_temp
-                );
-                return;
-            }
+        let Some(temp) = parse_setpoint(value, t.min_temp, t.max_temp) else {
+            warn!(
+                "Rejected target temperature '{}' (allowed {}..{})",
+                value, t.min_temp, t.max_temp
+            );
+            return;
         };
         info!("Target temperature requested: {}°C", temp);
 
@@ -114,16 +170,24 @@ impl Thermostat {
             if let Err(e) = vclient.set_target_temp(temp).await {
                 error!("Failed to set temperature on heater: {:#}", e);
                 // Re-publish the unchanged setpoint so Home Assistant reverts its UI.
-                self.publish(&self.topics.target_temp_state, self.target_temp.to_string())
-                    .await;
+                publish(
+                    &self.client,
+                    &self.topics.target_temp_state,
+                    self.target_temp.to_string(),
+                )
+                .await;
                 return;
             }
             info!("Heater setpoint set to {}°C", temp);
         }
 
         self.target_temp = temp;
-        self.publish(&self.topics.target_temp_state, temp.to_string())
-            .await;
+        publish(
+            &self.client,
+            &self.topics.target_temp_state,
+            temp.to_string(),
+        )
+        .await;
     }
 
     /// The mode is only mirrored back to Home Assistant; it is not sent to the heater.
@@ -134,7 +198,37 @@ impl Thermostat {
         }
         info!("Mode requested: {}", value);
         self.mode = value.to_owned();
-        self.publish(&self.topics.mode_state, value).await;
+        publish(&self.client, &self.topics.mode_state, value).await;
+    }
+
+    async fn set_hot_water_temp(&mut self, value: &str) {
+        let Some(hw) = self.hot_water.as_mut() else {
+            return;
+        };
+        let Some(temp) = parse_setpoint(value, hw.min_temp, hw.max_temp) else {
+            warn!(
+                "Rejected hot water temperature '{}' (allowed {}..{})",
+                value, hw.min_temp, hw.max_temp
+            );
+            return;
+        };
+        // The boiler stores whole degrees; the config check keeps this within 0..=95.
+        let temp = temp.round();
+        info!("Hot water setpoint requested: {}°C", temp);
+
+        if let Some(vclient) = &self.vcontrold {
+            if let Err(e) = vclient.set_hot_water_temp(temp as u8).await {
+                error!("Failed to set hot water temperature on heater: {:#}", e);
+                if let Some(old) = hw.target_temp {
+                    publish(&self.client, &hw.topics.target_temp_state, old.to_string()).await;
+                }
+                return;
+            }
+            info!("Hot water setpoint set to {}°C", temp);
+        }
+
+        hw.target_temp = Some(temp);
+        publish(&self.client, &hw.topics.target_temp_state, temp.to_string()).await;
     }
 
     async fn poll_heater(&mut self) {
@@ -152,19 +246,43 @@ impl Thermostat {
 
         if let Some(current) = r.current_temp {
             self.current_temp = current;
-            self.publish(&self.topics.current_temp, current.to_string())
-                .await;
+            publish(&self.client, &self.topics.current_temp, current.to_string()).await;
         }
         if let Some(target) = r.target_temp {
             self.target_temp = target;
-            self.publish(&self.topics.target_temp_state, target.to_string())
+            publish(
+                &self.client,
+                &self.topics.target_temp_state,
+                target.to_string(),
+            )
+            .await;
+        }
+
+        if let Some(hw) = self.hot_water.as_mut() {
+            let r = vclient.read_hot_water().await;
+            info!(
+                "Hot water: actual {}, setpoint {}",
+                fmt_temp(r.current_temp),
+                fmt_temp(r.target_temp)
+            );
+            if let Some(current) = r.current_temp {
+                hw.current_temp = Some(current);
+                publish(&self.client, &hw.topics.current_temp, current.to_string()).await;
+            }
+            if let Some(target) = r.target_temp {
+                hw.target_temp = Some(target);
+                publish(
+                    &self.client,
+                    &hw.topics.target_temp_state,
+                    target.to_string(),
+                )
                 .await;
+            }
         }
     }
 
     async fn go_offline(&self) {
-        self.publish(&self.topics.availability, PAYLOAD_OFFLINE)
-            .await;
+        publish(&self.client, &self.topics.availability, PAYLOAD_OFFLINE).await;
         if let Err(e) = self.client.disconnect().await {
             error!("Failed to disconnect: {}", e);
         }
@@ -232,9 +350,16 @@ async fn main() -> Result<()> {
         .unwrap_or_else(|| PathBuf::from(DEFAULT_CONFIG_PATH));
     let config = Config::load(&config_path)?;
 
-    info!("=== Vitodens 222 HA MQTT Thermostat ===");
+    info!("=== vtss_ha {} ===", env!("CARGO_PKG_VERSION"));
     info!("Config: {}", config_path.display());
     info!("MQTT broker: {}:{}", config.mqtt.host, config.mqtt.port);
+    match config.water_heater_enabled() {
+        Some(w) => info!(
+            "Hot water entity enabled ({}..{}°C)",
+            w.min_temp, w.max_temp
+        ),
+        None => info!("Hot water entity disabled"),
+    }
 
     let mut ticker = match config.vcontrold_enabled() {
         Some(v) => {
@@ -255,7 +380,7 @@ async fn main() -> Result<()> {
     let mut options = MqttOptions::new(&config.mqtt.client_id, &config.mqtt.host, config.mqtt.port);
     options.set_credentials(&config.mqtt.username, &config.mqtt.password);
     options.set_keep_alive(Duration::from_secs(30));
-    // Lets Home Assistant mark the entity unavailable if we die without a clean shutdown.
+    // Lets Home Assistant mark the entities unavailable if we die without a clean shutdown.
     options.set_last_will(LastWill::new(
         format!("{}/status", config.thermostat.topic_prefix),
         PAYLOAD_OFFLINE,
@@ -267,24 +392,39 @@ async fn main() -> Result<()> {
     let (tx, mut events) = mpsc::unbounded_channel();
     let event_task = tokio::spawn(run_event_loop(eventloop, tx));
 
-    let mut thermostat = Thermostat::new(client, config);
+    let mut bridge = Bridge::new(client, config);
     let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
 
     loop {
         tokio::select! {
             event = events.recv() => match event {
-                Some(MqttEvent::Connected) => thermostat.on_connected().await,
-                Some(MqttEvent::Message { topic, payload }) => thermostat.on_message(&topic, &payload).await,
+                Some(MqttEvent::Connected) => bridge.on_connected().await,
+                Some(MqttEvent::Message { topic, payload }) => bridge.on_message(&topic, &payload).await,
                 None => anyhow::bail!("MQTT event loop stopped unexpectedly"),
             },
-            _ = next_poll(&mut ticker) => thermostat.poll_heater().await,
+            _ = next_poll(&mut ticker) => bridge.poll_heater().await,
             _ = &mut shutdown => break,
         }
     }
 
     info!("Shutting down");
-    thermostat.go_offline().await;
+    bridge.go_offline().await;
     let _ = timeout(Duration::from_secs(3), event_task).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_setpoints_within_range() {
+        assert_eq!(parse_setpoint("21.5", 5.0, 35.0), Some(21.5));
+        assert_eq!(parse_setpoint("46.0", 10.0, 60.0), Some(46.0));
+        assert_eq!(parse_setpoint("10", 10.0, 60.0), Some(10.0));
+        assert_eq!(parse_setpoint("61", 10.0, 60.0), None);
+        assert_eq!(parse_setpoint("NaN", 10.0, 60.0), None);
+        assert_eq!(parse_setpoint("hot", 10.0, 60.0), None);
+    }
 }

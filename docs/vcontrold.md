@@ -15,6 +15,12 @@ against a running [vcontrold](https://github.com/Cypih/vcontrold) daemon
 | Outside temperature (logged only) | `getTempA` |
 | Operating mode (logged only), e.g. `H+WW` | `getBetriebArt<C>` |
 | Set target temperature | `setTempRaumNorSoll<C> <temp>` (expects `OK`) |
+| Hot water temperature | `getTempWWist` |
+| Hot water setpoint | `getTempWWsoll` |
+| Set hot water setpoint (whole degrees) | `setTempWWsoll <temp>` (expects `OK`) |
+
+The hot water commands are only used when the `<water_heater>` section is
+enabled. With it, one poll runs 6 vclient calls instead of 4.
 
 Each call has a 15 s timeout. A failed read is logged and skipped; the previous
 value stays in Home Assistant.

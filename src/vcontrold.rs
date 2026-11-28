@@ -24,6 +24,12 @@ pub struct Readings {
     pub mode: Option<String>,
 }
 
+#[derive(Debug, Default)]
+pub struct HotWaterReadings {
+    pub current_temp: Option<f32>,
+    pub target_temp: Option<f32>,
+}
+
 impl VcontroldClient {
     pub fn new(cfg: &VcontroldConfig) -> Self {
         Self {
@@ -91,10 +97,27 @@ impl VcontroldClient {
         }
     }
 
+    /// Read the domestic hot water temperature and its setpoint.
+    pub async fn read_hot_water(&self) -> HotWaterReadings {
+        HotWaterReadings {
+            current_temp: self.read_temp("getTempWWist").await,
+            target_temp: self.read_temp("getTempWWsoll").await,
+        }
+    }
+
     /// Set the normal room temperature setpoint of the configured circuit.
     pub async fn set_target_temp(&self, temp: f32) -> Result<()> {
-        let command = format!("setTempRaumNorSoll{} {}", self.circuit, temp);
-        let out = self.execute(&command).await?;
+        self.set(&format!("setTempRaumNorSoll{} {}", self.circuit, temp))
+            .await
+    }
+
+    /// Set the domestic hot water setpoint (the boiler only stores whole degrees).
+    pub async fn set_hot_water_temp(&self, temp: u8) -> Result<()> {
+        self.set(&format!("setTempWWsoll {}", temp)).await
+    }
+
+    async fn set(&self, command: &str) -> Result<()> {
+        let out = self.execute(command).await?;
         check_set_response(&out).with_context(|| format!("'{}' rejected", command))
     }
 }
@@ -148,6 +171,11 @@ mod tests {
             parse_temp("getTempRaumNorSollM1:\n20.000000 \n"),
             Some(20.0)
         );
+        assert_eq!(
+            parse_temp("getTempWWist:\n34.700001 Grad Celsius\n"),
+            Some(34.7)
+        );
+        assert_eq!(parse_temp("getTempWWsoll:\n45.000000 \n"), Some(45.0));
     }
 
     #[test]
