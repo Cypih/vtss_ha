@@ -1,16 +1,22 @@
 [package]
 name = "vtss_ha"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+description = "Home Assistant MQTT thermostat bridge for Viessmann Vitodens 222 via vcontrold"
+license = "MIT"
 
 [dependencies]
-tokio = { version = "1.42", features = ["full"] }
-rumqttc = "0.24"
+tokio = { version = "1.42", features = ["rt", "macros", "process", "time", "signal", "sync"] }
+rumqttc = { version = "0.24", default-features = false }  # plain MQTT, no TLS
 serde = { version = "1.0", features = ["derive"] }
 serde-xml-rs = "0.6"
 serde_json = "1.0"
 anyhow = "1.0"
 log = "0.4"
 env_logger = "0.11"
+
+[profile.release]
+# Small binary for the Raspberry Pi
+lto = true
+strip = true
+codegen-units = 1

@@ -1,202 +1,109 @@
-# Vitodens 222 Home Assistant MQTT Thermostat
+# vtss_ha — Vitodens 222 thermostat for Home Assistant
 
-A Rust application that integrates Viessmann Vitodens 222 heating systems with Home Assistant via MQTT discovery protocol.
-
-## Architecture
+A small Rust daemon that exposes a Viessmann Vitodens 222 heating circuit as a
+Home Assistant **climate** entity over MQTT. It talks to the boiler through
+[vcontrold](https://github.com/openv/vcontrold) and announces itself with MQTT
+discovery, so no Home Assistant YAML is needed.
 
 ```
-Heater <-> Optolink Device <--USB-Serial--> RPi(v1) <--WiFi--> Home Assistant
-                                             |
-                                          vcontrold (daemon)
-                                             |
-                                          This App (Rust)
-                                             |
-                                          MQTT Broker
-                                             |
-                                       Home Assistant
+Boiler ── Optolink ── USB serial ── Raspberry Pi ── vcontrold
+                                          │
+                                       vtss_ha ── MQTT broker ── Home Assistant
 ```
 
-## Features
+## What it does
 
-- MQTT Discovery protocol for automatic Home Assistant integration
-- XML-based configuration
-- Asynchronous MQTT communication using Tokio
-- Thermostat climate entity with:
-  - Current temperature monitoring
-  - Target temperature setting
-  - Mode control (off, heat, cool)
-  - Availability status
-- Robust error handling and logging
+- Publishes a climate entity via MQTT discovery (modes `heat` / `off`).
+- Polls vcontrold every `poll_interval_secs`:
+  - **current temperature** = flow temperature of the circuit (`getTempVList<circuit>`)
+  - **target temperature** = normal room setpoint (`getTempRaumNorSoll<circuit>`)
+  - outside temperature and operating mode are logged
+- Setting the temperature in Home Assistant runs `setTempRaumNorSoll<circuit> <temp>`.
+  Values outside `min_temp`..`max_temp` are rejected; if the heater refuses the
+  command, the previous setpoint is re-published so the UI reverts.
+- The mode is only mirrored back to Home Assistant; it is **not** sent to the boiler.
+- Availability: `online` on connect, `offline` on shutdown, and an MQTT last will
+  so Home Assistant notices a crash or network loss.
+- Reconnects automatically and re-announces discovery, state and subscriptions
+  after every reconnect (e.g. broker restart).
 
-## Prerequisites
-
-- Rust toolchain (1.70+)
-- MQTT broker (e.g., Mosquitto)
-- Home Assistant instance
-- vcontrold daemon running on RPi (for future integration)
-- For cross-compilation: `gcc-arm-linux-gnueabihf` (see Building for Raspberry Pi section)
-
-## Installation
-
-1. Clone the repository:
-```bash
-cd /home/piotr/privat/rust/vtss_ha
-```
-
-2. Create your configuration file:
-```bash
-cp config.xml.example config.xml
-```
-
-3. Edit `config.xml` with your MQTT broker details and preferences:
-```bash
-nano config.xml
-```
-
-Update the following fields:
-- MQTT host, port, username, password
-- Thermostat name and unique ID
-- Initial temperature values
-- Device information
-
-4. Build the application:
-
-**For local development (x86_64):**
-```bash
-cargo build --release
-```
-
-**For Raspberry Pi v1 (ARMv6):**
-See the "Building for Raspberry Pi" section below.
-
-## Building for Raspberry Pi v1
-
-The application needs to run on Raspberry Pi v1 (ARMv6). We build with **musl** for static linking, which creates a binary that works on any Linux system regardless of GLIBC version (important for old Raspbian).
-
-### Quick Start with Build Script
-
-The easiest way is to use the provided build script:
-```bash
-./build_for_rpi.sh
-```
-
-The script will automatically:
-- Use the `arm-unknown-linux-musleabihf` target for static linking
-- Detect and use the best available cross-compilation method
-- Create a binary with no GLIBC dependencies
-
-### One-time Setup
-
-**Using `cross` tool (recommended):**
-
-The `cross` tool simplifies cross-compilation by using Docker containers:
-
-```bash
-cargo install cross --git https://github.com/cross-rs/cross
-```
-
-### Building Manually
-
-**With `cross` (recommended):**
-```bash
-cross build --release --target=arm-unknown-linux-musleabihf
-```
-
-The binary will be at: `target/arm-unknown-linux-musleabihf/release/vtss_ha`
-
-**Why musl?** The musl target creates a statically-linked binary that doesn't depend on the system's GLIBC version. This is essential for old Raspberry Pi systems (2019 Raspbian with GLIBC 2.24) where newer binaries would fail with "GLIBC not found" errors.
-
-### Deploying to Raspberry Pi
-
-1. Copy the binary and config to your Raspberry Pi:
-```bash
-# Create directory on RPi
-ssh pi@raspberrypi "mkdir -p /home/pi/vtss_ha"
-
-# Copy binary (musl target)
-scp target/arm-unknown-linux-musleabihf/release/vtss_ha pi@raspberrypi:/home/pi/vtss_ha/
-
-# Copy config (make sure to create config.xml from config.xml.example first!)
-scp config.xml pi@raspberrypi:/home/pi/vtss_ha/
-```
-
-2. On the Raspberry Pi, make the binary executable:
-```bash
-ssh pi@raspberrypi
-chmod +x /home/pi/vtss_ha/vtss_ha
-```
-
-3. Test run:
-```bash
-cd /home/pi/vtss_ha
-RUST_LOG=info ./vtss_ha
-```
+Without vcontrold (`<enabled>false</enabled>` or no `<vcontrold>` section) the
+entity just reflects the initial values and whatever Home Assistant sends.
 
 ## Configuration
 
-The application reads configuration from `config.xml`. Here's what each section means:
-
-### MQTT Section
-```xml
-<mqtt>
-    <host>192.168.1.100</host>          <!-- Your MQTT broker IP -->
-    <port>1883</port>                    <!-- MQTT port (usually 1883) -->
-    <username>MQTT</username>            <!-- MQTT username -->
-    <password>your_password</password>   <!-- MQTT password -->
-    <client_id>vtss_ha_thermostat</client_id>  <!-- Unique client ID -->
-</mqtt>
+```bash
+cp config.xml.example config.xml
+$EDITOR config.xml
 ```
 
-### Thermostat Section
-```xml
-<thermostat>
-    <name>Vitodens 222 Thermostat</name>
-    <unique_id>vitodens222_thermo_01</unique_id>
-    <topic_prefix>home/thermo1</topic_prefix>
-    <min_temp>5.0</min_temp>
-    <max_temp>35.0</max_temp>
-    <temp_step>0.5</temp_step>
-    <initial_current_temp>22.5</initial_current_temp>
-    <initial_target_temp>21.0</initial_target_temp>
-    <initial_mode>heat</initial_mode>
-</thermostat>
+`config.xml` is git-ignored because it holds your MQTT password.
+
+| Section | Field | Meaning |
+|---|---|---|
+| `mqtt` | `host`, `port`, `username`, `password`, `client_id` | Broker connection |
+| `thermostat` | `name`, `unique_id` | Entity name and HA unique id |
+| | `topic_prefix` | Base for state/command topics, e.g. `home/thermo1` |
+| | `min_temp`, `max_temp`, `temp_step` | Setpoint range shown in HA |
+| | `initial_current_temp`, `initial_target_temp`, `initial_mode` | Values until the first poll (`initial_mode`: `heat` or `off`) |
+| `device` | `manufacturer`, `model`, `sw_version` | Device info in HA |
+| `vcontrold` (optional) | `enabled` | Turn the heater integration on/off |
+| | `vclient_path` | Path to the `vclient` binary |
+| | `host`, `port` | vcontrold daemon, usually `127.0.0.1:3002` |
+| | `circuit` | Heating circuit suffix, e.g. `M1` or `M2` |
+| | `poll_interval_secs` | How often to read the heater |
+
+See [docs/vcontrold.md](docs/vcontrold.md) for vcontrold setup, including adding
+a missing `setTempRaumNorSollM2` command to `vito.xml`.
+
+## Building
+
+Local build and tests:
+
+```bash
+cargo build --release
+cargo test
 ```
 
-### Device Section
-```xml
-<device>
-    <manufacturer>Viessmann</manufacturer>
-    <model>Vitodens 222</model>
-    <sw_version>1.0</sw_version>
-</device>
+Raspberry Pi v1 (ARMv6). The binary is statically linked with musl, so it runs
+on old Raspbian regardless of glibc version. Only `rustup` is needed; linking
+uses Rust's bundled `rust-lld` (see `.cargo/config.toml`):
+
+```bash
+./build_for_rpi.sh
+# -> target/arm-unknown-linux-musleabihf/release/vtss_ha
 ```
 
 ## Running
 
-### Development Mode
 ```bash
-RUST_LOG=info cargo run
+./vtss_ha                 # reads ./config.xml
+./vtss_ha /etc/vtss_ha.xml
+RUST_LOG=debug ./vtss_ha  # default level is info
 ```
 
-### Production Mode
+### Deploy to the Pi
+
 ```bash
-RUST_LOG=info ./target/release/vtss_ha
+RPI_HOST=pi@raspberrypi ./deploy_to_rpi.sh
 ```
 
-### As a systemd service (recommended for RPi)
+This copies the ARM binary and `config.xml` to `/home/pi/vtss_ha` (override with `RPI_DIR`).
 
-Create `/etc/systemd/system/vtss_ha.service`:
+### systemd service
+
+`/etc/systemd/system/vtss_ha.service`:
+
 ```ini
 [Unit]
 Description=Vitodens 222 HA MQTT Thermostat
-After=network.target mosquitto.service
+After=network-online.target vcontrold.service
+Wants=network-online.target
 
 [Service]
-Type=simple
 User=pi
 WorkingDirectory=/home/pi/vtss_ha
-Environment=RUST_LOG=info
-ExecStart=/home/pi/vtss_ha/target/release/vtss_ha
+ExecStart=/home/pi/vtss_ha/vtss_ha
 Restart=always
 RestartSec=10
 
@@ -204,84 +111,43 @@ RestartSec=10
 WantedBy=multi-user.target
 ```
 
-Then enable and start:
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable vtss_ha
-sudo systemctl start vtss_ha
-sudo systemctl status vtss_ha
+sudo systemctl enable --now vtss_ha
+journalctl -u vtss_ha -f
 ```
 
-## MQTT Topics
+## MQTT topics
 
-The application uses the following MQTT topics (with default prefix `home/thermo1`):
+With `topic_prefix` = `home/thermo1` and `unique_id` = `vitodens222_thermo_01`:
 
-### Published by the app (state topics):
-- `home/thermo1/status` - Availability (online/offline)
-- `home/thermo1/mode` - Current mode (off/heat/cool)
-- `home/thermo1/current_temp` - Current temperature
-- `home/thermo1/target_temp` - Target temperature
+| Topic | Direction | Payload |
+|---|---|---|
+| `homeassistant/climate/vitodens222_thermo_01/config` | published, retained | discovery JSON |
+| `home/thermo1/status` | published, retained | `online` / `offline` |
+| `home/thermo1/mode` | published, retained | `heat` / `off` |
+| `home/thermo1/current_temp` | published, retained | °C |
+| `home/thermo1/target_temp` | published, retained | °C |
+| `home/thermo1/set_mode` | subscribed | `heat` / `off` |
+| `home/thermo1/set_temp` | subscribed | °C |
 
-### Subscribed by the app (command topics):
-- `home/thermo1/set_mode` - Set thermostat mode
-- `home/thermo1/set_temp` - Set target temperature
-
-### Discovery topic:
-- `homeassistant/climate/vitodens222_thermo_01/config` - HA discovery payload
-
-## Testing
-
-You can test the application using mosquitto_sub:
+Manual testing:
 
 ```bash
-# Monitor all thermostat topics
-mosquitto_sub -h 192.168.1.100 -u MQTT -P your_password -v -t "home/thermo1/#"
-
-# Set temperature
-mosquitto_pub -h 192.168.1.100 -u MQTT -P your_password -t "home/thermo1/set_temp" -m "23.5"
-
-# Set mode
-mosquitto_pub -h 192.168.1.100 -u MQTT -P your_password -t "home/thermo1/set_mode" -m "heat"
+mosquitto_sub -h <broker> -u <user> -P <password> -v -t 'home/thermo1/#'
+mosquitto_pub -h <broker> -u <user> -P <password> -t home/thermo1/set_temp -m 21.5
 ```
 
-## Logs
-
-Set the log level using the `RUST_LOG` environment variable:
-- `RUST_LOG=error` - Only errors
-- `RUST_LOG=warn` - Warnings and errors
-- `RUST_LOG=info` - Informational messages (recommended)
-- `RUST_LOG=debug` - Detailed debugging
-- `RUST_LOG=trace` - Very verbose
-
-## Next Steps
-
-Future enhancements will include:
-1. Integration with vcontrold daemon via socket connection
-2. Periodic temperature polling from the heater
-3. Support for multiple heating circuits (M1, M2, etc.)
-4. Advanced features like party mode, reduced mode, etc.
-5. Configuration for vclient command mapping
+`scripts/mock_thermostat.sh` is a shell-only fake thermostat for testing the
+Home Assistant side without a boiler.
 
 ## Troubleshooting
 
-### Connection Issues
-- Verify MQTT broker is running: `systemctl status mosquitto`
-- Check network connectivity to MQTT broker
-- Verify credentials in config.xml
-
-### Not appearing in Home Assistant
-- Check Home Assistant MQTT integration is configured
-- Verify the discovery topic prefix matches HA configuration
-- Check HA logs: `Settings > System > Logs`
-
-### Build Errors
-- Update Rust: `rustup update`
-- Clean and rebuild: `cargo clean && cargo build`
+- **Entity missing in HA:** check the MQTT integration is set up and discovery uses the `homeassistant` prefix.
+- **Authentication errors:** check `username`/`password` in `config.xml`.
+- **`Failed to execute .../vclient`:** wrong `vclient_path`.
+- **`SRV ERR: command unknown`:** the command is missing from your `vito.xml`, see [docs/vcontrold.md](docs/vcontrold.md).
 
 ## License
 
-This project is for personal use with Viessmann heating systems.
-
-## Credits
-
-Based on the vcontrold project: https://github.com/openv/vcontrold
+MIT, see [LICENSE](LICENSE). Uses [vcontrold](https://github.com/openv/vcontrold) for heater access.

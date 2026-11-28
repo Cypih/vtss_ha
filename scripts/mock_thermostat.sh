@@ -1,11 +1,13 @@
 #!/bin/bash
+# Fake MQTT thermostat for testing the Home Assistant side without a heater.
+# Usage: MQTT_PASS=... ./scripts/mock_thermostat.sh
 
 MQTT_HOST="${MQTT_HOST:-192.168.1.100}"
 MQTT_PORT="${MQTT_PORT:-1883}"
 MQTT_USER="${MQTT_USER:-MQTT}"
 MQTT_PASS="${MQTT_PASS:?Set MQTT_PASS environment variable}"
 
-# MQTT topics (zmień nazwę urządzenia jeśli chcesz)
+# MQTT topics (change the device name if you like)
 PREFIX="home/thermo1"
 DISCOVERY_TOPIC="homeassistant/climate/thermo1/config"
 
@@ -31,7 +33,7 @@ mosquitto_pub -r -u "$MQTT_USER" -P "$MQTT_PASS" -h $MQTT_HOST -p $MQTT_PORT \
     \"min_temp\": 5,
     \"max_temp\": 35,
     \"temp_step\": 0.5,
-    \"modes\": [\"off\", \"heat\", \"cool\"],
+    \"modes\": [\"off\", \"heat\"],
     \"device\": {
         \"identifiers\": [\"my_thermostat_device\"],
         \"name\": \"Thermostat Device My Thermostat\",
@@ -62,8 +64,8 @@ echo
 mosquitto_sub -u "$MQTT_USER" -P "$MQTT_PASS" -h $MQTT_HOST -p $MQTT_PORT -v \
   -t "$PREFIX/set_temp" -t "$PREFIX/set_mode" | \
 while IFS= read -r line; do
-    TOPIC="${line%% *}"         # wszystko przed pierwszą spacją
-    VALUE="${line#* }"          # wszystko po pierwszej spacji (może zawierać spacje)
+    TOPIC="${line%% *}"         # everything before the first space
+    VALUE="${line#* }"          # everything after the first space
     case "$TOPIC" in
         "$PREFIX/set_mode")
             echo "[CMD] Mode requested: $VALUE"
