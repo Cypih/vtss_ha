@@ -257,19 +257,24 @@ impl Bridge {
             debug!("Previous poll still running, skipping this one");
             return;
         }
+        // The fireplace interlock needs hot water values (even without the water_heater
+        // entity) and party mode; read those first so it has data soon after startup.
+        if self.fireplace.is_some() {
+            self.poll_queue.extend([
+                Reading::HotWaterSetpoint,
+                Reading::HotWaterTemp,
+                Reading::PartyMode,
+            ]);
+        }
         self.poll_queue.extend([
             Reading::FlowTemp,
             Reading::RoomSetpoint,
             Reading::OutsideTemp,
             Reading::Mode,
         ]);
-        // The fireplace interlock needs hot water values even without the water_heater entity.
-        if self.hot_water.is_some() || self.fireplace.is_some() {
+        if self.hot_water.is_some() && self.fireplace.is_none() {
             self.poll_queue
                 .extend([Reading::HotWaterTemp, Reading::HotWaterSetpoint]);
-        }
-        if self.fireplace.is_some() {
-            self.poll_queue.push_back(Reading::PartyMode);
         }
     }
 
