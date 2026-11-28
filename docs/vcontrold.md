@@ -1,7 +1,8 @@
 # vcontrold notes
 
 vtss_ha does not talk to the boiler itself. It runs the `vclient` binary
-against a running [vcontrold](https://github.com/openv/vcontrold) daemon.
+against a running [vcontrold](https://github.com/Cypih/vcontrold) daemon
+(fork of [openv/vcontrold](https://github.com/openv/vcontrold); tested with 0.98.11).
 
 ## Commands used
 

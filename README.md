@@ -2,7 +2,7 @@
 
 A small Rust daemon that exposes a Viessmann Vitodens 222 heating circuit as a
 Home Assistant **climate** entity over MQTT. It talks to the boiler through
-[vcontrold](https://github.com/openv/vcontrold) and announces itself with MQTT
+[vcontrold](https://github.com/Cypih/vcontrold) and announces itself with MQTT
 discovery, so no Home Assistant YAML is needed.
 
 ```
@@ -150,4 +150,4 @@ Home Assistant side without a boiler.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Uses [vcontrold](https://github.com/openv/vcontrold) for heater access.
+MIT, see [LICENSE](LICENSE). Uses [vcontrold](https://github.com/Cypih/vcontrold) (fork of [openv/vcontrold](https://github.com/openv/vcontrold)) for heater access.
