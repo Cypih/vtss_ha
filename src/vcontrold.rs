@@ -18,7 +18,7 @@ pub struct VcontroldClient {
 
 /// One value read from the boiler. Each is a separate vclient call (a few seconds
 /// over Optolink), so the caller can handle other events between reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Reading {
     /// Flow temperature of the circuit; shown as the thermostat's current temperature.
     FlowTemp,
@@ -34,7 +34,7 @@ pub enum Reading {
     Valve,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Temp(f32),
     Text(String),
@@ -70,6 +70,54 @@ impl Valve {
             Self::Middle => "middle",
             Self::HotWater => "hot water",
         }
+    }
+}
+
+/// A measured temperature may move this much between polls without a re-read.
+const TEMP_JUMP: f32 = 2.0;
+/// Two reads of a measured temperature right after each other agree within this.
+const TEMP_AGREE: f32 = 1.0;
+
+impl Reading {
+    /// Setpoints change only when someone sets them, so any change is suspicious.
+    fn is_measured_temp(self) -> bool {
+        matches!(
+            self,
+            Reading::FlowTemp | Reading::OutsideTemp | Reading::HotWaterTemp
+        )
+    }
+}
+
+/// Whether a new value must be confirmed by a second read before it is used.
+///
+/// When the Optolink link is out of sync, vcontrold returns the protocol's sync
+/// byte (0x05) as data: a 1-byte setpoint reads as 5 °C, a 2-byte temperature as
+/// 128.5 °C or, with one bad byte, as a plausible value. Errors are rare and
+/// random, so a changed value that reads the same twice is real.
+pub fn needs_confirmation(reading: Reading, previous: Option<&Value>, new: &Value) -> bool {
+    match (previous, new) {
+        (None, _) => true,
+        (Some(Value::Temp(old)), Value::Temp(new)) if reading.is_measured_temp() => {
+            (new - old).abs() > TEMP_JUMP
+        }
+        (Some(old), new) => !same(old, new),
+    }
+}
+
+/// Whether two reads taken right after each other agree.
+pub fn readings_agree(reading: Reading, first: &Value, second: &Value) -> bool {
+    match (first, second) {
+        (Value::Temp(a), Value::Temp(b)) if reading.is_measured_temp() => {
+            (a - b).abs() <= TEMP_AGREE
+        }
+        (a, b) => same(a, b),
+    }
+}
+
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Temp(a), Value::Temp(b)) => (a - b).abs() < 0.05,
+        (a, b) => a == b,
     }
 }
 
@@ -292,6 +340,62 @@ mod tests {
         );
         assert_eq!(valve("getUmschaltventil:\n7.000000 \n"), None);
         assert_eq!(valve("SRV ERR: command unknown\n"), None);
+    }
+
+    #[test]
+    fn confirms_changed_setpoints_and_jumps() {
+        let t = Value::Temp;
+        let sp = Reading::HotWaterSetpoint;
+        // A sync byte read as a 5 °C setpoint, as seen on the real boiler.
+        assert!(needs_confirmation(sp, Some(&t(45.0)), &t(5.0)));
+        assert!(!needs_confirmation(sp, Some(&t(45.0)), &t(45.0)));
+        assert!(needs_confirmation(sp, None, &t(45.0)));
+
+        let hw = Reading::HotWaterTemp;
+        assert!(!needs_confirmation(hw, Some(&t(35.6)), &t(36.9)));
+        assert!(needs_confirmation(hw, Some(&t(35.6)), &t(26.1)));
+
+        let burner = Reading::Burner;
+        assert!(needs_confirmation(
+            burner,
+            Some(&Value::Flag(false)),
+            &Value::Flag(true)
+        ));
+        assert!(!needs_confirmation(
+            burner,
+            Some(&Value::Flag(true)),
+            &Value::Flag(true)
+        ));
+        let mode = Reading::Mode;
+        let text = |s: &str| Value::Text(s.to_owned());
+        assert!(needs_confirmation(
+            mode,
+            Some(&text("H+WW")),
+            &text("ABSCHALT")
+        ));
+    }
+
+    #[test]
+    fn second_read_must_agree() {
+        let t = Value::Temp;
+        assert!(!readings_agree(
+            Reading::HotWaterSetpoint,
+            &t(5.0),
+            &t(45.0)
+        ));
+        assert!(readings_agree(
+            Reading::HotWaterSetpoint,
+            &t(46.0),
+            &t(46.0)
+        ));
+        // Hot water can warm up a little between the two reads during a charge.
+        assert!(readings_agree(Reading::HotWaterTemp, &t(26.9), &t(27.4)));
+        assert!(!readings_agree(Reading::HotWaterTemp, &t(26.1), &t(35.7)));
+        assert!(!readings_agree(
+            Reading::Burner,
+            &Value::Flag(true),
+            &Value::Flag(false)
+        ));
     }
 
     #[test]

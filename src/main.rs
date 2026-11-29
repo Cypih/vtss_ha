@@ -8,7 +8,7 @@ mod vcontrold;
 use anyhow::Result;
 use log::{debug, error, info, warn};
 use rumqttc::{AsyncClient, Event, EventLoop, LastWill, MqttOptions, Outgoing, Packet, QoS};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -20,7 +20,7 @@ use homeassistant::{
     Topics, WaterHeaterTopics, MODES, PAYLOAD_OFFLINE, PAYLOAD_ONLINE, WATER_HEATER_MODE,
 };
 use mqtt::{on_off, publish, subscribe};
-use vcontrold::{Reading, Value, Valve, VcontroldClient};
+use vcontrold::{needs_confirmation, readings_agree, Reading, Value, Valve, VcontroldClient};
 
 const DEFAULT_CONFIG_PATH: &str = "config.xml";
 
@@ -59,6 +59,10 @@ struct Bridge {
     valve: Option<Valve>,
     /// Readings of the current poll that are still to be done, one vclient call each.
     poll_queue: VecDeque<Reading>,
+    /// A changed value waiting for the second read that confirms it.
+    unconfirmed: Option<(Reading, Value)>,
+    /// The last accepted value of each reading, to spot changes.
+    accepted: HashMap<Reading, Value>,
 }
 
 /// What the boiler is doing: (hot water heating, climate action). The burner
@@ -121,6 +125,8 @@ impl Bridge {
             burner_on: None,
             valve: None,
             poll_queue: VecDeque::new(),
+            unconfirmed: None,
+            accepted: HashMap::new(),
             config,
         })
     }
@@ -227,6 +233,8 @@ impl Bridge {
         }
 
         self.target_temp = temp;
+        self.accepted
+            .insert(Reading::RoomSetpoint, Value::Temp(temp));
         publish(
             &self.client,
             &self.topics.target_temp_state,
@@ -273,6 +281,8 @@ impl Bridge {
         }
 
         self.hot_water_setpoint = Some(temp);
+        self.accepted
+            .insert(Reading::HotWaterSetpoint, Value::Temp(temp));
         publish(&self.client, &hw.topics.target_temp_state, temp.to_string()).await;
     }
 
@@ -281,7 +291,7 @@ impl Bridge {
         if self.vcontrold.is_none() {
             return;
         }
-        if !self.poll_queue.is_empty() {
+        if self.poll_pending() {
             debug!("Previous poll still running, skipping this one");
             return;
         }
@@ -311,20 +321,43 @@ impl Bridge {
     }
 
     fn poll_pending(&self) -> bool {
-        !self.poll_queue.is_empty()
+        !self.poll_queue.is_empty() || self.unconfirmed.is_some()
     }
 
-    /// Do the next reading of the current poll.
+    /// Do the next reading of the current poll: one vclient call. A value that
+    /// changed is only used once a second read (the next step) agrees with it.
     async fn poll_step(&mut self) {
-        let (Some(reading), Some(vclient)) = (self.poll_queue.pop_front(), &self.vcontrold) else {
+        let Some(vclient) = &self.vcontrold else {
             return;
         };
-        if let Some(value) = vclient.read(reading).await {
-            self.apply(reading, value).await;
+        if let Some((reading, first)) = self.unconfirmed.take() {
+            match vclient.read(reading).await {
+                Some(second) if readings_agree(reading, &first, &second) => {
+                    self.accept(reading, second).await;
+                }
+                second => warn!(
+                    "Ignoring {:?}: two reads disagree ({:?}, then {:?})",
+                    reading, first, second
+                ),
+            }
+        } else if let Some(reading) = self.poll_queue.pop_front() {
+            if let Some(value) = vclient.read(reading).await {
+                if needs_confirmation(reading, self.accepted.get(&reading), &value) {
+                    debug!("{:?} changed to {:?}, reading it again", reading, value);
+                    self.unconfirmed = Some((reading, value));
+                } else {
+                    self.accept(reading, value).await;
+                }
+            }
         }
-        if self.poll_queue.is_empty() {
+        if !self.poll_pending() {
             self.log_poll_summary();
         }
+    }
+
+    async fn accept(&mut self, reading: Reading, value: Value) {
+        self.accepted.insert(reading, value.clone());
+        self.apply(reading, value).await;
     }
 
     async fn apply(&mut self, reading: Reading, value: Value) {

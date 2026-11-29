@@ -32,6 +32,14 @@ fireplace loop) is handled between them.
 Each call has a 15 s timeout. A failed read is logged and skipped; the previous
 value stays in Home Assistant.
 
+When the Optolink link is out of sync, vcontrold can return the protocol's sync
+byte (`05`) as data, so a 1-byte setpoint reads as 5 °C and a 2-byte temperature
+as 128.5 °C, or with one bad byte as a plausible but wrong value. vtss_ha
+therefore reads a value again when it changed (setpoints, flags, mode, valve) or
+jumped by more than 2 °C (measured temperatures), and uses it only if both reads
+agree. Otherwise it logs `Ignoring ...: two reads disagree` and keeps the
+previous value.
+
 Check by hand on the Pi before starting vtss_ha:
 
 ```bash
