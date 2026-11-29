@@ -37,8 +37,14 @@ With a `<water_heater>` section, a second entity appears under the same device:
   `setTempWWsoll <temp>`. The boiler stores whole degrees, so values are rounded
   and the entity uses a precision of 1 °C.
 - Same range check and revert-on-failure as the heating setpoint.
-- The mode is fixed to `gas`; hot water cannot be switched off from Home Assistant.
+- The mode is fixed (`gas`, or `heat` as a climate entity); hot water cannot be
+  switched off from Home Assistant.
 - Shares the thermostat's `status` topic for availability.
+- `entity_type` chooses the Home Assistant entity type. On the thermostat card a
+  `water_heater` (default) shows "Target" and "Currently"; a `climate` entity looks
+  like the other thermostats, with the current temperature and, with
+  `boiler_status`, **Heating** / **Idle**. Switching the type changes the entity id
+  (`water_heater.…` to `climate.…`); vtss_ha removes the entity of the other type.
 
 ### Burner and hot water heating (optional)
 
@@ -86,6 +92,7 @@ $EDITOR config.xml
 | | `name`, `unique_id` | Entity name and HA unique id (must differ from the thermostat's) |
 | | `topic_prefix` | Base for hot water topics, e.g. `home/dhw1` |
 | | `min_temp`, `max_temp` | Setpoint range shown in HA (0..95 °C) |
+| | `entity_type` (optional, default `water_heater`) | `water_heater` or `climate` |
 | `fireplace` (optional) | `enabled`, `mode` | Interlock on/off; `shadow` (observe only) or `active` |
 | | `unique_id`, `topic_prefix` | Base for the interlock entities and topics |
 | | `burning_gpio`, `overheat_gpio`, `burner_block_gpio` and their `*_active_low` | Wiring (BCM numbers) |
@@ -191,11 +198,12 @@ Hot water, with `topic_prefix` = `home/dhw1` and `unique_id` = `vitodens222_dhw_
 
 | Topic | Direction | Payload |
 |---|---|---|
-| `homeassistant/water_heater/vitodens222_dhw_01/config` | published, retained | discovery JSON |
-| `home/dhw1/mode` | published, retained | `gas` |
+| `homeassistant/water_heater/vitodens222_dhw_01/config` | published, retained | discovery JSON (`homeassistant/climate/...` as a climate entity; the other one is cleared) |
+| `home/dhw1/mode` | published, retained | `gas` (`heat` as a climate entity) |
 | `home/dhw1/current_temp` | published, retained | °C |
 | `home/dhw1/target_temp` | published, retained | °C (whole degrees) |
 | `home/dhw1/set_temp` | subscribed | °C |
+| `home/dhw1/action` | published, retained | `heating` / `idle` (climate entity with `boiler_status`) |
 
 Manual testing:
 

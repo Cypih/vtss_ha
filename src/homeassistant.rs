@@ -12,6 +12,9 @@ pub const MODES: [&str; 2] = ["off", "heat"];
 /// The only water heater mode: hot water is always heated by the gas boiler.
 pub const WATER_HEATER_MODE: &str = "gas";
 
+/// The only mode of hot water as a climate entity; it cannot be switched off.
+pub const HOT_WATER_CLIMATE_MODE: &str = "heat";
+
 /// All MQTT topics used by the thermostat, derived once from the configured prefix.
 pub struct Topics {
     pub discovery: String,
@@ -51,7 +54,12 @@ impl Topics {
 /// MQTT topics of the hot water entity. Availability is shared with the
 /// thermostat, because one MQTT connection can only have one last will.
 pub struct WaterHeaterTopics {
+    /// Discovery topic of the configured entity type.
     pub discovery: String,
+    /// Discovery topic of the other type, cleared so a switch leaves no stale entity.
+    pub other_discovery: String,
+    /// Climate action (`heating` / `idle`), as a climate entity with `boiler_status`.
+    pub action: String,
     pub mode_state: String,
     pub target_temp_state: String,
     pub target_temp_command: String,
@@ -61,8 +69,17 @@ pub struct WaterHeaterTopics {
 impl WaterHeaterTopics {
     pub fn new(w: &WaterHeaterConfig) -> Self {
         let p = &w.topic_prefix;
+        let water_heater = format!("homeassistant/water_heater/{}/config", w.unique_id);
+        let climate = format!("homeassistant/climate/{}/config", w.unique_id);
+        let (discovery, other_discovery) = if w.is_climate() {
+            (climate, water_heater)
+        } else {
+            (water_heater, climate)
+        };
         Self {
-            discovery: format!("homeassistant/water_heater/{}/config", w.unique_id),
+            discovery,
+            other_discovery,
+            action: format!("{p}/action"),
             mode_state: format!("{p}/mode"),
             target_temp_state: format!("{p}/target_temp"),
             target_temp_command: format!("{p}/set_temp"),
@@ -132,7 +149,8 @@ impl<'a> Device<'a> {
 struct ClimateDiscovery<'a> {
     name: &'a str,
     uniq_id: &'a str,
-    mode_cmd_t: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode_cmd_t: Option<&'a str>,
     mode_stat_t: &'a str,
     temp_cmd_t: &'a str,
     temp_stat_t: &'a str,
@@ -145,6 +163,8 @@ struct ClimateDiscovery<'a> {
     min_temp: f32,
     max_temp: f32,
     temp_step: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    precision: Option<f32>,
     temp_unit: &'a str,
     modes: &'a [&'a str],
     device: Device<'a>,
@@ -175,7 +195,7 @@ pub fn discovery_payload(config: &Config, topics: &Topics) -> String {
     let payload = ClimateDiscovery {
         name: &t.name,
         uniq_id: &t.unique_id,
-        mode_cmd_t: &topics.mode_command,
+        mode_cmd_t: Some(&topics.mode_command),
         mode_stat_t: &topics.mode_state,
         temp_cmd_t: &topics.target_temp_command,
         temp_stat_t: &topics.target_temp_state,
@@ -189,6 +209,7 @@ pub fn discovery_payload(config: &Config, topics: &Topics) -> String {
         min_temp: t.min_temp,
         max_temp: t.max_temp,
         temp_step: t.temp_step,
+        precision: None,
         temp_unit: "C",
         modes: &MODES,
         device: Device::new(config),
@@ -303,7 +324,54 @@ fn entity_messages(
         .collect()
 }
 
-pub fn water_heater_discovery_payload(
+/// Discovery payload of the hot water entity, of the configured type.
+pub fn hot_water_discovery_payload(
+    config: &Config,
+    w: &WaterHeaterConfig,
+    topics: &WaterHeaterTopics,
+    availability_topic: &str,
+) -> String {
+    if w.is_climate() {
+        hot_water_climate_discovery_payload(config, w, topics, availability_topic)
+    } else {
+        water_heater_discovery_payload(config, w, topics, availability_topic)
+    }
+}
+
+/// Hot water as a climate entity: same topics as the water heater, a fixed
+/// `heat` mode without a mode command, and whole degrees.
+fn hot_water_climate_discovery_payload(
+    config: &Config,
+    w: &WaterHeaterConfig,
+    topics: &WaterHeaterTopics,
+    availability_topic: &str,
+) -> String {
+    let payload = ClimateDiscovery {
+        name: &w.name,
+        uniq_id: &w.unique_id,
+        mode_cmd_t: None,
+        mode_stat_t: &topics.mode_state,
+        temp_cmd_t: &topics.target_temp_command,
+        temp_stat_t: &topics.target_temp_state,
+        curr_temp_t: &topics.current_temp,
+        act_t: config
+            .boiler_status_enabled()
+            .then_some(topics.action.as_str()),
+        avty_t: availability_topic,
+        pl_avail: PAYLOAD_ONLINE,
+        pl_not_avail: PAYLOAD_OFFLINE,
+        min_temp: w.min_temp,
+        max_temp: w.max_temp,
+        temp_step: 1.0,
+        precision: Some(1.0),
+        temp_unit: "C",
+        modes: &[HOT_WATER_CLIMATE_MODE],
+        device: Device::new(config),
+    };
+    serde_json::to_string(&payload).expect("discovery payload is always serializable")
+}
+
+fn water_heater_discovery_payload(
     config: &Config,
     w: &WaterHeaterConfig,
     topics: &WaterHeaterTopics,
@@ -449,5 +517,58 @@ mod tests {
         assert_eq!(json["modes"], serde_json::json!(["gas"]));
         assert_eq!(json["precision"], 1.0);
         assert_eq!(json["device"], climate["device"]);
+        assert_eq!(
+            topics.other_discovery,
+            "homeassistant/climate/vitodens222_dhw_01/config"
+        );
+    }
+
+    #[test]
+    fn hot_water_as_climate_entity() {
+        let xml = include_str!("../config.xml.example")
+            .replace(
+                "<entity_type>water_heater</entity_type>",
+                "<entity_type>climate</entity_type>",
+            )
+            .replace(
+                "<boiler_status>false</boiler_status>",
+                "<boiler_status>true</boiler_status>",
+            );
+        let config = Config::parse(&xml).unwrap();
+        let w = config.water_heater_enabled().unwrap();
+        let topics = WaterHeaterTopics::new(w);
+        assert_eq!(
+            topics.discovery,
+            "homeassistant/climate/vitodens222_dhw_01/config"
+        );
+        assert_eq!(
+            topics.other_discovery,
+            "homeassistant/water_heater/vitodens222_dhw_01/config"
+        );
+        let thermostat: serde_json::Value =
+            serde_json::from_str(&discovery_payload(&config, &Topics::new(&config))).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&hot_water_discovery_payload(
+            &config,
+            w,
+            &topics,
+            "home/thermo1/status",
+        ))
+        .unwrap();
+
+        assert_eq!(json["uniq_id"], "vitodens222_dhw_01");
+        assert_eq!(json["temp_cmd_t"], "home/dhw1/set_temp");
+        assert_eq!(json["curr_temp_t"], "home/dhw1/current_temp");
+        assert_eq!(json["act_t"], "home/dhw1/action");
+        assert_eq!(json["mode_stat_t"], "home/dhw1/mode");
+        assert!(json.get("mode_cmd_t").is_none(), "mode is fixed");
+        assert_eq!(json["modes"], serde_json::json!(["heat"]));
+        assert_eq!(
+            (json["min_temp"].as_f64(), json["max_temp"].as_f64()),
+            (Some(10.0), Some(60.0))
+        );
+        assert_eq!(json["precision"], 1.0);
+        assert_eq!(json["avty_t"], "home/thermo1/status");
+        assert_eq!(json["device"], thermostat["device"]);
+        assert!(thermostat.get("precision").is_none());
     }
 }

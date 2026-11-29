@@ -44,6 +44,21 @@ pub struct WaterHeaterConfig {
     pub topic_prefix: String,
     pub min_temp: f32,
     pub max_temp: f32,
+    /// Home Assistant entity type: "water_heater" (default) or "climate". A
+    /// climate entity shows heating/idle on the thermostat card (with
+    /// `boiler_status`), which a water_heater entity cannot.
+    #[serde(default = "default_hot_water_entity")]
+    pub entity_type: String,
+}
+
+fn default_hot_water_entity() -> String {
+    "water_heater".to_owned()
+}
+
+impl WaterHeaterConfig {
+    pub fn is_climate(&self) -> bool {
+        self.entity_type == "climate"
+    }
 }
 
 /// Interlock with a water-jacketed fireplace (GPIO inputs and burner block relay).
@@ -128,6 +143,10 @@ impl Config {
                 "water_heater needs 0 <= min_temp < max_temp <= 95 (got {}..{})",
                 w.min_temp,
                 w.max_temp
+            );
+            anyhow::ensure!(
+                w.entity_type == "water_heater" || w.entity_type == "climate",
+                "water_heater.entity_type must be 'water_heater' or 'climate'"
             );
             anyhow::ensure!(
                 w.unique_id != t.unique_id,
@@ -279,6 +298,30 @@ mod tests {
         let xml = format!("{}{}", &EXAMPLE[..start], &EXAMPLE[end..]);
         let config = Config::parse(&xml).unwrap();
         assert!(config.water_heater_enabled().is_none());
+    }
+
+    #[test]
+    fn hot_water_entity_type_defaults_to_water_heater() {
+        let config = Config::parse(EXAMPLE).unwrap();
+        assert!(!config.water_heater_enabled().unwrap().is_climate());
+        let without = EXAMPLE.replace("        <entity_type>water_heater</entity_type>\n", "");
+        assert_ne!(without, EXAMPLE);
+        assert!(!Config::parse(&without)
+            .unwrap()
+            .water_heater_enabled()
+            .unwrap()
+            .is_climate());
+        let climate = EXAMPLE.replace(
+            "<entity_type>water_heater</entity_type>",
+            "<entity_type>climate</entity_type>",
+        );
+        let config = Config::parse(&climate).unwrap();
+        assert!(config.water_heater_enabled().unwrap().is_climate());
+        let invalid = EXAMPLE.replace(
+            "<entity_type>water_heater</entity_type>",
+            "<entity_type>boiler</entity_type>",
+        );
+        assert!(Config::parse(&invalid).is_err());
     }
 
     #[test]

@@ -18,8 +18,10 @@
         <initial_target_temp>21.0</initial_target_temp>
         <initial_mode>heat</initial_mode>
     </thermostat>
-    <!-- Optional: domestic hot water as a Home Assistant water_heater entity.
-         Uses getTempWWist / getTempWWsoll / setTempWWsoll (whole degrees). -->
+    <!-- Optional: domestic hot water in Home Assistant.
+         Uses getTempWWist / getTempWWsoll / setTempWWsoll (whole degrees).
+         entity_type: "water_heater", or "climate" to get the thermostat card
+         with heating/idle (needs boiler_status in the vcontrold section). -->
     <water_heater>
         <enabled>true</enabled>
         <name>Vitodens 222 Hot Water</name>
@@ -27,6 +29,7 @@
         <topic_prefix>home/dhw1</topic_prefix>
         <min_temp>10</min_temp>
         <max_temp>60</max_temp>
+        <entity_type>water_heater</entity_type>
     </water_heater>
     <!-- Optional and site-specific: interlock with a water-jacketed fireplace.
          Blocks the burner via a relay while the fireplace burns, lets it reheat

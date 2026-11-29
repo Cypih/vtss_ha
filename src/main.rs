@@ -17,7 +17,8 @@ use tokio::time::{interval, sleep, timeout, Interval, MissedTickBehavior};
 use config::Config;
 use fireplace::Fireplace;
 use homeassistant::{
-    Topics, WaterHeaterTopics, MODES, PAYLOAD_OFFLINE, PAYLOAD_ONLINE, WATER_HEATER_MODE,
+    Topics, WaterHeaterTopics, HOT_WATER_CLIMATE_MODE, MODES, PAYLOAD_OFFLINE, PAYLOAD_ONLINE,
+    WATER_HEATER_MODE,
 };
 use mqtt::{on_off, publish, subscribe};
 use vcontrold::{needs_confirmation, readings_agree, Reading, Value, Valve, VcontroldClient};
@@ -34,8 +35,20 @@ enum MqttEvent {
 struct HotWater {
     topics: WaterHeaterTopics,
     discovery: String,
+    /// Published as a climate entity (with an action) instead of a water_heater.
+    climate: bool,
     min_temp: f32,
     max_temp: f32,
+}
+
+impl HotWater {
+    fn mode(&self) -> &'static str {
+        if self.climate {
+            HOT_WATER_CLIMATE_MODE
+        } else {
+            WATER_HEATER_MODE
+        }
+    }
 }
 
 /// Bridges the heating circuit (climate entity), hot water (water_heater entity)
@@ -93,13 +106,14 @@ impl Bridge {
         let hot_water = config.water_heater_enabled().map(|w| {
             let wh_topics = WaterHeaterTopics::new(w);
             HotWater {
-                discovery: homeassistant::water_heater_discovery_payload(
+                discovery: homeassistant::hot_water_discovery_payload(
                     &config,
                     w,
                     &wh_topics,
                     &topics.availability,
                 ),
                 topics: wh_topics,
+                climate: w.is_climate(),
                 min_temp: w.min_temp,
                 max_temp: w.max_temp,
             }
@@ -154,8 +168,11 @@ impl Bridge {
         );
 
         if let Some(hw) = &self.hot_water {
+            // An empty retained config removes the entity of the other type, so
+            // switching entity_type does not leave a stale entity behind.
+            publish(c, &hw.topics.other_discovery, "").await;
             publish(c, &hw.topics.discovery, hw.discovery.as_str()).await;
-            publish(c, &hw.topics.mode_state, WATER_HEATER_MODE).await;
+            publish(c, &hw.topics.mode_state, hw.mode()).await;
             if let Some(current) = self.hot_water_temp {
                 publish(c, &hw.topics.current_temp, current.to_string()).await;
             }
@@ -414,6 +431,10 @@ impl Bridge {
         )
         .await;
         publish(&self.client, &self.topics.action, action).await;
+        if let Some(hw) = self.hot_water.as_ref().filter(|hw| hw.climate) {
+            let action = if hot_water { "heating" } else { "idle" };
+            publish(&self.client, &hw.topics.action, action).await;
+        }
     }
 
     fn log_poll_summary(&self) {
@@ -536,8 +557,8 @@ async fn main() -> Result<()> {
     info!("MQTT broker: {}:{}", config.mqtt.host, config.mqtt.port);
     match config.water_heater_enabled() {
         Some(w) => info!(
-            "Hot water entity enabled ({}..{}°C)",
-            w.min_temp, w.max_temp
+            "Hot water entity enabled as {} ({}..{}°C)",
+            w.entity_type, w.min_temp, w.max_temp
         ),
         None => info!("Hot water entity disabled"),
     }
