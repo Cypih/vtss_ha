@@ -206,6 +206,34 @@ mod tests {
         assert_eq!(v.circuit, "M2");
     }
 
+    /// Removes `<name>...</name>` (and a comment right before it) from the example.
+    fn without_section(xml: &str, name: &str) -> String {
+        let open = format!("<{name}>");
+        let close = format!("</{name}>");
+        let mut start = xml.find(&open).unwrap();
+        if let Some(comment) = xml[..start].rfind("<!--") {
+            let between = &xml[comment..start];
+            if between
+                .find("-->")
+                .is_some_and(|end| between[end + 3..].trim().is_empty())
+            {
+                start = comment;
+            }
+        }
+        let end = xml.find(&close).unwrap() + close.len();
+        format!("{}{}", &xml[..start], &xml[end..])
+    }
+
+    #[test]
+    fn minimal_config_without_optional_sections() {
+        let xml = without_section(&without_section(EXAMPLE, "fireplace"), "water_heater");
+        assert!(!xml.contains("fireplace") && !xml.contains("water_heater"));
+        let config = Config::parse(&xml).unwrap();
+        assert!(config.fireplace.is_none());
+        assert!(config.water_heater.is_none());
+        assert!(config.vcontrold_enabled().is_some());
+    }
+
     #[test]
     fn vcontrold_section_is_optional() {
         let xml = EXAMPLE.split("<vcontrold>").next().unwrap().to_owned() + "</config>";
