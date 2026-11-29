@@ -17,6 +17,10 @@
         <initial_current_temp>22.5</initial_current_temp>
         <initial_target_temp>21.0</initial_target_temp>
         <initial_mode>heat</initial_mode>
+        <!-- Current temperature shown in Home Assistant: "flow" (water in the
+             circuit) or "room" (room sensor of a Vitotrol remote control; needs
+             getTempRaumIst<circuit> in vito.xml, see docs/vcontrold.md). -->
+        <current_temp_source>flow</current_temp_source>
     </thermostat>
     <!-- Optional: domestic hot water in Home Assistant.
          Uses getTempWWist / getTempWWsoll / setTempWWsoll (whole degrees).

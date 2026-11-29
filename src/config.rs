@@ -33,6 +33,21 @@ pub struct ThermostatConfig {
     pub initial_current_temp: f32,
     pub initial_target_temp: f32,
     pub initial_mode: String,
+    /// What the thermostat shows as its current temperature: "flow" (default,
+    /// `getTempVList<C>`) or "room" (`getTempRaumIst<C>`, the room sensor of a
+    /// Vitotrol remote control; needs the vito.xml addition in docs/vcontrold.md).
+    #[serde(default = "default_current_temp_source")]
+    pub current_temp_source: String,
+}
+
+fn default_current_temp_source() -> String {
+    "flow".to_owned()
+}
+
+impl ThermostatConfig {
+    pub fn shows_room_temp(&self) -> bool {
+        self.current_temp_source == "room"
+    }
 }
 
 /// Domestic hot water, exposed as a Home Assistant water_heater entity.
@@ -131,6 +146,10 @@ impl Config {
             t.max_temp
         );
         anyhow::ensure!(t.temp_step > 0.0, "thermostat.temp_step must be positive");
+        anyhow::ensure!(
+            t.current_temp_source == "flow" || t.current_temp_source == "room",
+            "thermostat.current_temp_source must be 'flow' or 'room'"
+        );
         anyhow::ensure!(
             crate::homeassistant::MODES.contains(&t.initial_mode.as_str()),
             "thermostat.initial_mode must be one of {:?}",
@@ -298,6 +317,30 @@ mod tests {
         let xml = format!("{}{}", &EXAMPLE[..start], &EXAMPLE[end..]);
         let config = Config::parse(&xml).unwrap();
         assert!(config.water_heater_enabled().is_none());
+    }
+
+    #[test]
+    fn current_temp_source_defaults_to_flow() {
+        assert!(!Config::parse(EXAMPLE).unwrap().thermostat.shows_room_temp());
+        let without = EXAMPLE.replace(
+            "        <current_temp_source>flow</current_temp_source>\n",
+            "",
+        );
+        assert_ne!(without, EXAMPLE);
+        assert!(!Config::parse(&without)
+            .unwrap()
+            .thermostat
+            .shows_room_temp());
+        let room = EXAMPLE.replace(
+            "<current_temp_source>flow</current_temp_source>",
+            "<current_temp_source>room</current_temp_source>",
+        );
+        assert!(Config::parse(&room).unwrap().thermostat.shows_room_temp());
+        let invalid = EXAMPLE.replace(
+            "<current_temp_source>flow</current_temp_source>",
+            "<current_temp_source>outside</current_temp_source>",
+        );
+        assert!(Config::parse(&invalid).is_err());
     }
 
     #[test]

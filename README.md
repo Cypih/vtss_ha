@@ -16,7 +16,9 @@ Boiler ── Optolink ── USB serial ── Raspberry Pi ── vcontrold
 
 - Publishes a climate entity via MQTT discovery (modes `heat` / `off`).
 - Polls vcontrold every `poll_interval_secs`:
-  - **current temperature** = flow temperature of the circuit (`getTempVList<circuit>`)
+  - **current temperature** = flow temperature of the circuit (`getTempVList<circuit>`),
+    or with `<current_temp_source>room</current_temp_source>` the room temperature
+    measured by the circuit's Vitotrol remote control (`getTempRaumIst<circuit>`)
   - **target temperature** = normal room setpoint (`getTempRaumNorSoll<circuit>`)
   - outside temperature and operating mode are logged
 - Setting the temperature in Home Assistant runs `setTempRaumNorSoll<circuit> <temp>`.
@@ -88,6 +90,7 @@ $EDITOR config.xml
 | | `topic_prefix` | Base for state/command topics, e.g. `home/thermo1` |
 | | `min_temp`, `max_temp`, `temp_step` | Setpoint range shown in HA |
 | | `initial_current_temp`, `initial_target_temp`, `initial_mode` | Values until the first poll (`initial_mode`: `heat` or `off`) |
+| | `current_temp_source` (optional, default `flow`) | Current temperature: `flow` or `room` (Vitotrol room sensor, needs `vito.xml` additions) |
 | `water_heater` (optional) | `enabled` | Turn the hot water entity on/off |
 | | `name`, `unique_id` | Entity name and HA unique id (must differ from the thermostat's) |
 | | `topic_prefix` | Base for hot water topics, e.g. `home/dhw1` |

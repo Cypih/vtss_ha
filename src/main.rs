@@ -322,7 +322,11 @@ impl Bridge {
             ]);
         }
         self.poll_queue.extend([
-            Reading::FlowTemp,
+            if self.config.thermostat.shows_room_temp() {
+                Reading::RoomTemp
+            } else {
+                Reading::FlowTemp
+            },
             Reading::RoomSetpoint,
             Reading::OutsideTemp,
             Reading::Mode,
@@ -380,7 +384,7 @@ impl Bridge {
     async fn apply(&mut self, reading: Reading, value: Value) {
         let c = &self.client;
         match (reading, value) {
-            (Reading::FlowTemp, Value::Temp(t)) => {
+            (Reading::FlowTemp | Reading::RoomTemp, Value::Temp(t)) => {
                 self.current_temp = t;
                 publish(c, &self.topics.current_temp, t.to_string()).await;
             }
@@ -439,7 +443,12 @@ impl Bridge {
 
     fn log_poll_summary(&self) {
         let mut summary = format!(
-            "Heater: flow {}, setpoint {}, outside {}, mode {}",
+            "Heater: {} {}, setpoint {}, outside {}, mode {}",
+            if self.config.thermostat.shows_room_temp() {
+                "room"
+            } else {
+                "flow"
+            },
             fmt_temp(Some(self.current_temp)),
             fmt_temp(Some(self.target_temp)),
             fmt_temp(self.outside_temp),

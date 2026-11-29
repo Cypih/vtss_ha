@@ -20,8 +20,11 @@ pub struct VcontroldClient {
 /// over Optolink), so the caller can handle other events between reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Reading {
-    /// Flow temperature of the circuit; shown as the thermostat's current temperature.
+    /// Flow temperature of the circuit; the thermostat's current temperature by default.
     FlowTemp,
+    /// Room temperature measured by the circuit's Vitotrol remote control
+    /// (`getTempRaumIst<C>`; needs the vito.xml addition in docs/vcontrold.md).
+    RoomTemp,
     RoomSetpoint,
     OutsideTemp,
     Mode,
@@ -83,7 +86,7 @@ impl Reading {
     fn is_measured_temp(self) -> bool {
         matches!(
             self,
-            Reading::FlowTemp | Reading::OutsideTemp | Reading::HotWaterTemp
+            Reading::FlowTemp | Reading::RoomTemp | Reading::OutsideTemp | Reading::HotWaterTemp
         )
     }
 }
@@ -161,6 +164,7 @@ impl VcontroldClient {
         let c = &self.circuit;
         match reading {
             Reading::FlowTemp => format!("getTempVList{c}"),
+            Reading::RoomTemp => format!("getTempRaumIst{c}"),
             Reading::RoomSetpoint => format!("getTempRaumNorSoll{c}"),
             Reading::OutsideTemp => "getTempA".to_owned(),
             Reading::Mode => format!("getBetriebArt{c}"),

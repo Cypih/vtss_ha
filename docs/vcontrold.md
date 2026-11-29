@@ -11,6 +11,7 @@ against a running [vcontrold](https://github.com/Cypih/vcontrold) daemon
 | Purpose | Command |
 |---|---|
 | Current temperature (flow temperature) | `getTempVList<C>` |
+| Current temperature with `current_temp_source` `room` | `getTempRaumIst<C>` |
 | Target temperature (normal room setpoint) | `getTempRaumNorSoll<C>` |
 | Outside temperature (logged only) | `getTempA` |
 | Operating mode (logged only), e.g. `H+WW` | `getBetriebArt<C>` |
@@ -97,6 +98,55 @@ M2 setpoint failed with `SRV ERR: command unknown`. Add the M2 variant:
 
 If vcontrold fails to start afterwards, check the XML syntax or restore the
 backup, and look at `journalctl -u vcontrold`.
+
+## Room and flow temperature on a V200KW2
+
+On the Vitodens 222 here (device ID `2098`), the stock `getTempVListM2` reads
+address `080C`, which always returns 20.0 °C. Comparing with the service display
+on the boiler panel and the two Vitotrol remote controls gave these addresses
+(2 bytes, 1/10 °C):
+
+| Address | Value | Checked against |
+|---|---|---|
+| `3900` | mixer circuit (M2) flow temperature | panel "flow actual" 37, read 37.5 |
+| `0896` | room temperature, circuit A1 (Vitotrol) | remote control 20, read 20.0 |
+| `0898` | room temperature, circuit M2 (Vitotrol) | remote control 21.9, read 21.9 |
+| `555A` | boiler water setpoint (`getTempKsoll` reads `5502`, -0.1 here) | panel 50, read 50.0 |
+
+To use the room temperature as the thermostat's current temperature, add the
+commands to `vito.xml` (back it up first, see above), reload vcontrold and set
+`<current_temp_source>room</current_temp_source>` in `<thermostat>`:
+
+```xml
+<command name='getTempRaumIstM1' protocmd='getaddr'>
+     <addr>0896</addr>
+     <len>2</len>
+     <unit>UT</unit>
+     <error>05 05</error>
+     <description>Ermittle die Raumtemperatur A1/M1 (Vitotrol) in Grad C</description>
+</command>
+<command name='getTempRaumIstM2' protocmd='getaddr'>
+     <addr>0898</addr>
+     <len>2</len>
+     <unit>UT</unit>
+     <error>05 05</error>
+     <description>Ermittle die Raumtemperatur M2 (Vitotrol) in Grad C</description>
+</command>
+```
+
+To make `getTempVListM2` return the real M2 flow temperature, add this right
+before the `</command>` of `getTempVListM2`:
+
+```xml
+<device ID="2098">
+    <addr>3900</addr>
+    <len>2</len>
+    <unit>UT</unit>
+</device>
+```
+
+`<error>05 05</error>` makes vcontrold report an error instead of 128.5 °C when
+the link is out of sync.
 
 ## Burner and 3-way valve (`boiler_status`)
 
