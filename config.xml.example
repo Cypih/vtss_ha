@@ -61,5 +61,9 @@
         <port>3002</port>
         <circuit>M2</circuit>
         <poll_interval_secs>60</poll_interval_secs>
+        <!-- Report burner on/off, hot water heating and the thermostat's
+             heating/idle action. Needs getBrennerStatus and getUmschaltventil
+             in vito.xml, see docs/vcontrold.md. -->
+        <boiler_status>false</boiler_status>
     </vcontrold>
 </config>

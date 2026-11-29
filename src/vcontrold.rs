@@ -28,6 +28,10 @@ pub enum Reading {
     HotWaterTemp,
     HotWaterSetpoint,
     PartyMode,
+    /// Burner on/off (`getBrennerStatus`; needs the vito.xml addition in docs/vcontrold.md).
+    Burner,
+    /// 3-way valve position (`getUmschaltventil`; needs the vito.xml addition).
+    Valve,
 }
 
 #[derive(Debug, PartialEq)]
@@ -35,6 +39,38 @@ pub enum Value {
     Temp(f32),
     Text(String),
     Flag(bool),
+    Valve(Valve),
+}
+
+/// Position of the 3-way valve that sends the boiler's heat to the heating
+/// circuit or to the hot water tank (V200KW2 address 0x0A10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Valve {
+    Undefined,
+    Heating,
+    Middle,
+    HotWater,
+}
+
+impl Valve {
+    fn from_code(code: f32) -> Option<Self> {
+        match code {
+            0.0 => Some(Self::Undefined),
+            1.0 => Some(Self::Heating),
+            2.0 => Some(Self::Middle),
+            3.0 => Some(Self::HotWater),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Undefined => "undefined",
+            Self::Heating => "heating",
+            Self::Middle => "middle",
+            Self::HotWater => "hot water",
+        }
+    }
 }
 
 impl VcontroldClient {
@@ -83,6 +119,8 @@ impl VcontroldClient {
             Reading::HotWaterTemp => "getTempWWist".to_owned(),
             Reading::HotWaterSetpoint => "getTempWWsoll".to_owned(),
             Reading::PartyMode => format!("getBetriebParty{c}"),
+            Reading::Burner => "getBrennerStatus".to_owned(),
+            Reading::Valve => "getUmschaltventil".to_owned(),
         }
     }
 
@@ -98,7 +136,10 @@ impl VcontroldClient {
         };
         let value = match reading {
             Reading::Mode => parse_mode(&out).map(Value::Text),
-            Reading::PartyMode => parse_flag(&out).map(Value::Flag),
+            Reading::PartyMode | Reading::Burner => parse_flag(&out).map(Value::Flag),
+            Reading::Valve => parse_number(&out)
+                .and_then(Valve::from_code)
+                .map(Value::Valve),
             _ => parse_temp(&out).map(Value::Temp),
         };
         if value.is_none() {
@@ -161,8 +202,8 @@ fn parse_mode(output: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Parse an on/off value such as "getBetriebPartyM2:\n0".
-fn parse_flag(output: &str) -> Option<bool> {
+/// Parse a plain number such as "getUmschaltventil:\n1.000000 ".
+fn parse_number(output: &str) -> Option<f32> {
     if is_error(output) {
         return None;
     }
@@ -172,7 +213,11 @@ fn parse_flag(output: &str) -> Option<bool> {
         .find(|l| !l.is_empty() && !l.ends_with(':'))?
         .parse::<f32>()
         .ok()
-        .map(|v| v != 0.0)
+}
+
+/// Parse an on/off value such as "getBetriebPartyM2:\n0".
+fn parse_flag(output: &str) -> Option<bool> {
+    parse_number(output).map(|v| v != 0.0)
 }
 
 fn check_set_response(output: &str) -> Result<()> {
@@ -229,6 +274,24 @@ mod tests {
         assert_eq!(parse_flag("getBetriebPartyM2:\n1\n"), Some(true));
         assert_eq!(parse_flag("SRV ERR: command unknown\n"), None);
         assert_eq!(parse_flag("getBetriebPartyM2:\n"), None);
+        // Stock vito.xml on a V200KW2 reads an unused address (FF).
+        assert_eq!(parse_flag("getBrennerStatus:\nNOT OK\n"), None);
+    }
+
+    #[test]
+    fn parses_valve_position() {
+        // As read on the real boiler: 1 while idle, 3 while heating hot water.
+        let valve = |out| parse_number(out).and_then(Valve::from_code);
+        assert_eq!(
+            valve("getUmschaltventil:\n1.000000 \n"),
+            Some(Valve::Heating)
+        );
+        assert_eq!(
+            valve("getUmschaltventil:\n3.000000 \n"),
+            Some(Valve::HotWater)
+        );
+        assert_eq!(valve("getUmschaltventil:\n7.000000 \n"), None);
+        assert_eq!(valve("SRV ERR: command unknown\n"), None);
     }
 
     #[test]

@@ -21,6 +21,10 @@ pub struct Topics {
     pub target_temp_state: String,
     pub target_temp_command: String,
     pub current_temp: String,
+    /// Climate action (`heating` / `idle`), with `boiler_status` only.
+    pub action: String,
+    pub burner: String,
+    pub hot_water_heating: String,
 }
 
 impl Topics {
@@ -37,6 +41,9 @@ impl Topics {
             target_temp_state: format!("{p}/target_temp"),
             target_temp_command: format!("{p}/set_temp"),
             current_temp: format!("{p}/current_temp"),
+            action: format!("{p}/action"),
+            burner: format!("{p}/burner"),
+            hot_water_heating: format!("{p}/hot_water_heating"),
         }
     }
 }
@@ -130,6 +137,8 @@ struct ClimateDiscovery<'a> {
     temp_cmd_t: &'a str,
     temp_stat_t: &'a str,
     curr_temp_t: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    act_t: Option<&'a str>,
     avty_t: &'a str,
     pl_avail: &'a str,
     pl_not_avail: &'a str,
@@ -171,6 +180,9 @@ pub fn discovery_payload(config: &Config, topics: &Topics) -> String {
         temp_cmd_t: &topics.target_temp_command,
         temp_stat_t: &topics.target_temp_state,
         curr_temp_t: &topics.current_temp,
+        act_t: config
+            .boiler_status_enabled()
+            .then_some(topics.action.as_str()),
         avty_t: &topics.availability,
         pl_avail: PAYLOAD_ONLINE,
         pl_not_avail: PAYLOAD_OFFLINE,
@@ -238,11 +250,46 @@ pub fn fireplace_discovery(
                    "step": 1, "unit_of_measurement": "°C", "mode": "box"}),
         ),
     ];
+    entity_messages(config, &f.unique_id, availability_topic, entities)
+}
+
+/// Discovery messages for the burner and hot water heating binary sensors
+/// (`boiler_status`). Their unique ids extend the thermostat's.
+pub fn boiler_status_discovery(config: &Config, t: &Topics) -> Vec<(String, String)> {
+    let entities = [
+        (
+            "binary_sensor",
+            "burner",
+            json!({"name": "Burner", "state_topic": t.burner, "device_class": "running", "icon": "mdi:fire"}),
+        ),
+        (
+            "binary_sensor",
+            "hot_water_heating",
+            json!({"name": "Hot water heating", "state_topic": t.hot_water_heating,
+                   "device_class": "running", "icon": "mdi:water-boiler"}),
+        ),
+    ];
+    entity_messages(
+        config,
+        &config.thermostat.unique_id,
+        &t.availability,
+        entities,
+    )
+}
+
+/// Adds unique id, availability and device to (component, key, payload) entities
+/// and returns their (discovery topic, payload) messages.
+fn entity_messages(
+    config: &Config,
+    base_unique_id: &str,
+    availability_topic: &str,
+    entities: impl IntoIterator<Item = (&'static str, &'static str, serde_json::Value)>,
+) -> Vec<(String, String)> {
     let device = serde_json::to_value(Device::new(config)).expect("device is serializable");
     entities
         .into_iter()
         .map(|(component, key, mut payload)| {
-            let unique_id = format!("{}_{}", f.unique_id, key);
+            let unique_id = format!("{base_unique_id}_{key}");
             payload["unique_id"] = json!(unique_id);
             payload["availability_topic"] = json!(availability_topic);
             payload["payload_available"] = json!(PAYLOAD_ONLINE);
@@ -305,6 +352,37 @@ mod tests {
         assert_eq!(json["avty_t"], "home/thermo1/status");
         assert_eq!(json["uniq_id"], "vitodens222_thermo_01");
         assert_eq!(json["modes"], serde_json::json!(["off", "heat"]));
+        assert!(
+            json.get("act_t").is_none(),
+            "no action without boiler_status"
+        );
+    }
+
+    #[test]
+    fn boiler_status_adds_action_and_binary_sensors() {
+        let xml = include_str!("../config.xml.example").replace(
+            "<boiler_status>false</boiler_status>",
+            "<boiler_status>true</boiler_status>",
+        );
+        let config = Config::parse(&xml).unwrap();
+        let topics = Topics::new(&config);
+        let climate: serde_json::Value =
+            serde_json::from_str(&discovery_payload(&config, &topics)).unwrap();
+        assert_eq!(climate["act_t"], "home/thermo1/action");
+
+        let messages = boiler_status_discovery(&config, &topics);
+        let discovery: Vec<&str> = messages.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(
+            discovery,
+            [
+                "homeassistant/binary_sensor/vitodens222_thermo_01_burner/config",
+                "homeassistant/binary_sensor/vitodens222_thermo_01_hot_water_heating/config",
+            ]
+        );
+        let heating: serde_json::Value = serde_json::from_str(&messages[1].1).unwrap();
+        assert_eq!(heating["state_topic"], "home/thermo1/hot_water_heating");
+        assert_eq!(heating["availability_topic"], "home/thermo1/status");
+        assert_eq!(heating["device"], climate["device"]);
     }
 
     #[test]

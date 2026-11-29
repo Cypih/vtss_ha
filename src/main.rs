@@ -19,8 +19,8 @@ use fireplace::Fireplace;
 use homeassistant::{
     Topics, WaterHeaterTopics, MODES, PAYLOAD_OFFLINE, PAYLOAD_ONLINE, WATER_HEATER_MODE,
 };
-use mqtt::{publish, subscribe};
-use vcontrold::{Reading, Value, VcontroldClient};
+use mqtt::{on_off, publish, subscribe};
+use vcontrold::{Reading, Value, Valve, VcontroldClient};
 
 const DEFAULT_CONFIG_PATH: &str = "config.xml";
 
@@ -54,8 +54,24 @@ struct Bridge {
     hot_water_temp: Option<f32>,
     hot_water_setpoint: Option<f32>,
     fireplace: Option<Fireplace>,
+    /// Burner and 3-way valve, read only with `boiler_status`.
+    burner_on: Option<bool>,
+    valve: Option<Valve>,
     /// Readings of the current poll that are still to be done, one vclient call each.
     poll_queue: VecDeque<Reading>,
+}
+
+/// What the boiler is doing: (hot water heating, climate action). The burner
+/// heats the hot water tank when the valve is in the hot water position, and
+/// the heating circuit otherwise.
+fn boiler_activity(burner_on: bool, valve: Valve) -> (bool, &'static str) {
+    let hot_water = burner_on && valve == Valve::HotWater;
+    let action = if burner_on && !hot_water {
+        "heating"
+    } else {
+        "idle"
+    };
+    (hot_water, action)
 }
 
 /// Parse a setpoint sent by Home Assistant and check it against the allowed range.
@@ -102,6 +118,8 @@ impl Bridge {
             hot_water_temp: None,
             hot_water_setpoint: None,
             fireplace,
+            burner_on: None,
+            valve: None,
             poll_queue: VecDeque::new(),
             config,
         })
@@ -140,6 +158,16 @@ impl Bridge {
             }
             subscribe(c, &hw.topics.target_temp_command).await;
             info!("Hot water commands on {}", hw.topics.target_temp_command);
+        }
+
+        if self.config.boiler_status_enabled() {
+            for (topic, payload) in homeassistant::boiler_status_discovery(&self.config, t) {
+                publish(c, &topic, payload).await;
+            }
+            if let Some(on) = self.burner_on {
+                publish(c, &t.burner, on_off(on)).await;
+            }
+            self.publish_activity().await;
         }
 
         if let Some(fp) = self.fireplace.as_mut() {
@@ -272,6 +300,10 @@ impl Bridge {
             Reading::OutsideTemp,
             Reading::Mode,
         ]);
+        if self.config.boiler_status_enabled() {
+            // Valve last: hot water heating and the action are published after it.
+            self.poll_queue.extend([Reading::Burner, Reading::Valve]);
+        }
         if self.hot_water.is_some() && self.fireplace.is_none() {
             self.poll_queue
                 .extend([Reading::HotWaterTemp, Reading::HotWaterSetpoint]);
@@ -325,8 +357,30 @@ impl Bridge {
                     fp.on_party_reading(c, on).await;
                 }
             }
+            (Reading::Burner, Value::Flag(on)) => {
+                self.burner_on = Some(on);
+                publish(c, &self.topics.burner, on_off(on)).await;
+            }
+            (Reading::Valve, Value::Valve(v)) => {
+                self.valve = Some(v);
+                self.publish_activity().await;
+            }
             (reading, value) => warn!("Unexpected value {:?} for {:?}", value, reading),
         }
+    }
+
+    async fn publish_activity(&self) {
+        let (Some(burner_on), Some(valve)) = (self.burner_on, self.valve) else {
+            return;
+        };
+        let (hot_water, action) = boiler_activity(burner_on, valve);
+        publish(
+            &self.client,
+            &self.topics.hot_water_heating,
+            on_off(hot_water),
+        )
+        .await;
+        publish(&self.client, &self.topics.action, action).await;
     }
 
     fn log_poll_summary(&self) {
@@ -342,6 +396,13 @@ impl Bridge {
                 "; hot water {} (setpoint {})",
                 fmt_temp(self.hot_water_temp),
                 fmt_temp(self.hot_water_setpoint)
+            );
+        }
+        if self.config.boiler_status_enabled() {
+            summary += &format!(
+                "; burner {}, valve {}",
+                self.burner_on.map_or("n/a", on_off),
+                self.valve.map_or("n/a", Valve::as_str)
             );
         }
         info!("{}", summary);
@@ -447,6 +508,9 @@ async fn main() -> Result<()> {
         ),
         None => info!("Hot water entity disabled"),
     }
+    if config.boiler_status_enabled() {
+        info!("Boiler status enabled (burner, 3-way valve)");
+    }
     if let Some(f) = config.fireplace_enabled() {
         info!(
             "Fireplace interlock enabled in {} mode (burning GPIO {}, overheat GPIO {}, burner block GPIO {})",
@@ -527,5 +591,13 @@ mod tests {
         assert_eq!(parse_setpoint("61", 10.0, 60.0), None);
         assert_eq!(parse_setpoint("NaN", 10.0, 60.0), None);
         assert_eq!(parse_setpoint("hot", 10.0, 60.0), None);
+    }
+
+    #[test]
+    fn derives_boiler_activity() {
+        assert_eq!(boiler_activity(true, Valve::HotWater), (true, "idle"));
+        assert_eq!(boiler_activity(true, Valve::Heating), (false, "heating"));
+        assert_eq!(boiler_activity(false, Valve::HotWater), (false, "idle"));
+        assert_eq!(boiler_activity(false, Valve::Heating), (false, "idle"));
     }
 }

@@ -88,6 +88,10 @@ pub struct VcontroldConfig {
     pub port: u16,
     pub circuit: String,
     pub poll_interval_secs: u64,
+    /// Also read the burner and 3-way valve state. Needs `getBrennerStatus` and
+    /// `getUmschaltventil` in vito.xml (docs/vcontrold.md). Off when missing.
+    #[serde(default)]
+    pub boiler_status: bool,
 }
 
 impl Config {
@@ -189,6 +193,11 @@ impl Config {
     pub fn vcontrold_enabled(&self) -> Option<&VcontroldConfig> {
         self.vcontrold.as_ref().filter(|v| v.enabled)
     }
+
+    /// Whether the burner and valve state are read and reported.
+    pub fn boiler_status_enabled(&self) -> bool {
+        self.vcontrold_enabled().is_some_and(|v| v.boiler_status)
+    }
 }
 
 #[cfg(test)]
@@ -232,6 +241,20 @@ mod tests {
         assert!(config.fireplace.is_none());
         assert!(config.water_heater.is_none());
         assert!(config.vcontrold_enabled().is_some());
+    }
+
+    #[test]
+    fn boiler_status_is_opt_in() {
+        assert!(!Config::parse(EXAMPLE).unwrap().boiler_status_enabled());
+        // Configs written before the setting existed still load.
+        let without = EXAMPLE.replace("        <boiler_status>false</boiler_status>\n", "");
+        assert_ne!(without, EXAMPLE);
+        assert!(!Config::parse(&without).unwrap().boiler_status_enabled());
+        let with = EXAMPLE.replace(
+            "<boiler_status>false</boiler_status>",
+            "<boiler_status>true</boiler_status>",
+        );
+        assert!(Config::parse(&with).unwrap().boiler_status_enabled());
     }
 
     #[test]

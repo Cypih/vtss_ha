@@ -40,6 +40,21 @@ With a `<water_heater>` section, a second entity appears under the same device:
 - The mode is fixed to `gas`; hot water cannot be switched off from Home Assistant.
 - Shares the thermostat's `status` topic for availability.
 
+### Burner and hot water heating (optional)
+
+With `<boiler_status>true</boiler_status>` in `<vcontrold>`, each poll also
+reads the burner (`getBrennerStatus`) and the 3-way valve that sends the heat to
+the heating circuit or the hot water tank (`getUmschaltventil`):
+
+- **Burner** binary sensor: the burner is firing.
+- **Hot water heating** binary sensor: the burner is on and the valve is in the
+  hot water position.
+- The thermostat's **action** (shown on its card): `heating` while the burner
+  heats the heating circuit, otherwise `idle`.
+
+Both commands need additions to `vito.xml`, see
+[docs/vcontrold.md](docs/vcontrold.md#burner-and-3-way-valve-boiler_status).
+
 ### Fireplace interlock (optional, site-specific)
 
 For a water-jacketed fireplace on the same heating system: blocks the burner
@@ -81,9 +96,11 @@ $EDITOR config.xml
 | | `host`, `port` | vcontrold daemon, usually `127.0.0.1:3002` |
 | | `circuit` | Heating circuit suffix, e.g. `M1` or `M2` |
 | | `poll_interval_secs` | How often to read the heater |
+| | `boiler_status` (optional, default `false`) | Also read the burner and 3-way valve; needs additions to `vito.xml` |
 
 See [docs/vcontrold.md](docs/vcontrold.md) for vcontrold setup, including adding
-a missing `setTempRaumNorSollM2` command to `vito.xml`.
+a missing `setTempRaumNorSollM2` command and the burner and valve commands to
+`vito.xml`.
 
 ## Building
 
@@ -159,6 +176,16 @@ With `topic_prefix` = `home/thermo1` and `unique_id` = `vitodens222_thermo_01`:
 | `home/thermo1/target_temp` | published, retained | °C |
 | `home/thermo1/set_mode` | subscribed | `heat` / `off` |
 | `home/thermo1/set_temp` | subscribed | °C |
+
+With `boiler_status`:
+
+| Topic | Direction | Payload |
+|---|---|---|
+| `homeassistant/binary_sensor/vitodens222_thermo_01_burner/config` | published, retained | discovery JSON |
+| `homeassistant/binary_sensor/vitodens222_thermo_01_hot_water_heating/config` | published, retained | discovery JSON |
+| `home/thermo1/action` | published, retained | `heating` / `idle` |
+| `home/thermo1/burner` | published, retained | `ON` / `OFF` |
+| `home/thermo1/hot_water_heating` | published, retained | `ON` / `OFF` |
 
 Hot water, with `topic_prefix` = `home/dhw1` and `unique_id` = `vitodens222_dhw_01`:
 
