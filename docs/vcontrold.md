@@ -13,7 +13,7 @@ against a running [vcontrold](https://github.com/Cypih/vcontrold) daemon
 | Current temperature (flow temperature) | `getTempVList<C>` |
 | Current temperature with `current_temp_source` `room` | `getTempRaumIst<C>` |
 | Target temperature (normal room setpoint) | `getTempRaumNorSoll<C>` |
-| Outside temperature (logged only) | `getTempA` |
+| Outside temperature (sensor) | `getTempA` |
 | Operating mode (logged only), e.g. `H+WW` | `getBetriebArt<C>` |
 | Set target temperature | `setTempRaumNorSoll<C> <temp>` (expects `OK`) |
 | Hot water temperature | `getTempWWist` |

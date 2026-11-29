@@ -29,6 +29,8 @@ pub struct Topics {
     pub action: String,
     pub burner: String,
     pub hot_water_heating: String,
+    /// Outside temperature sensor (first thermostat only, with vcontrold).
+    pub outside_temp: String,
 }
 
 impl Topics {
@@ -45,6 +47,7 @@ impl Topics {
             action: format!("{p}/action"),
             burner: format!("{p}/burner"),
             hot_water_heating: format!("{p}/hot_water_heating"),
+            outside_temp: format!("{p}/outside_temp"),
         }
     }
 }
@@ -295,6 +298,25 @@ pub fn boiler_status_discovery(config: &Config, t: &Topics) -> Vec<(String, Stri
     )
 }
 
+/// Discovery message for the outside temperature sensor (`getTempA`). Its
+/// unique id extends the first thermostat's.
+pub fn outside_temp_discovery(config: &Config, t: &Topics) -> (String, String) {
+    let entity = (
+        "sensor",
+        "outside_temp",
+        json!({"name": "Outside temperature", "state_topic": t.outside_temp,
+               "device_class": "temperature", "state_class": "measurement",
+               "unit_of_measurement": "°C"}),
+    );
+    entity_messages(
+        config,
+        &config.thermostat().unique_id,
+        &t.availability,
+        [entity],
+    )
+    .remove(0)
+}
+
 /// Adds unique id, availability and device to (component, key, payload) entities
 /// and returns their (discovery topic, payload) messages.
 fn entity_messages(
@@ -447,6 +469,27 @@ mod tests {
         assert_eq!(json["curr_temp_t"], "home/thermo2/current_temp");
         assert_eq!(json["avty_t"], "home/thermo1/status");
         assert_eq!(json["device"], first["device"]);
+    }
+
+    #[test]
+    fn outside_temp_sensor_is_on_the_shared_device() {
+        let config = example();
+        let topics = Topics::new(&config, config.thermostat());
+        let (topic, payload) = outside_temp_discovery(&config, &topics);
+        let json: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        let climate: serde_json::Value =
+            serde_json::from_str(&discovery_payload(&config, config.thermostat(), &topics))
+                .unwrap();
+
+        assert_eq!(
+            topic,
+            "homeassistant/sensor/vitodens222_thermo_01_outside_temp/config"
+        );
+        assert_eq!(json["state_topic"], "home/thermo1/outside_temp");
+        assert_eq!(json["device_class"], "temperature");
+        assert_eq!(json["unit_of_measurement"], "°C");
+        assert_eq!(json["availability_topic"], "home/thermo1/status");
+        assert_eq!(json["device"], climate["device"]);
     }
 
     #[test]

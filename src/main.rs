@@ -222,6 +222,14 @@ impl Bridge {
         let t = self.main_topics();
         publish(c, &t.availability, PAYLOAD_ONLINE).await;
 
+        if self.vcontrold.is_some() {
+            let (topic, payload) = homeassistant::outside_temp_discovery(&self.config, t);
+            publish(c, &topic, payload).await;
+            if let Some(outside) = self.outside_temp {
+                publish(c, &t.outside_temp, outside.to_string()).await;
+            }
+        }
+
         if let Some(hw) = &self.hot_water {
             // An empty retained config removes the entity of the other type, so
             // switching entity_type does not leave a stale entity behind.
@@ -472,7 +480,15 @@ impl Bridge {
                     th.boiler_mode = Some(m);
                 }
             }
-            (Reading::OutsideTemp, Value::Temp(t)) => self.outside_temp = Some(t),
+            (Reading::OutsideTemp, Value::Temp(t)) => {
+                self.outside_temp = Some(t);
+                publish(
+                    &self.client,
+                    &self.main_topics().outside_temp,
+                    t.to_string(),
+                )
+                .await;
+            }
             (Reading::HotWaterTemp, Value::Temp(t)) => {
                 self.hot_water_temp = Some(t);
                 if let Some(hw) = &self.hot_water {

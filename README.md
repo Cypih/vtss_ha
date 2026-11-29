@@ -22,7 +22,8 @@ Boiler ── Optolink ── USB serial ── Raspberry Pi ── vcontrold
     or with `<current_temp_source>room</current_temp_source>` the room temperature
     measured by the circuit's Vitotrol remote control (`getTempRaumIst<circuit>`)
   - **target temperature** = normal room setpoint (`getTempRaumNorSoll<circuit>`)
-  - outside temperature and operating mode are logged
+  - **outside temperature** (`getTempA`) as an *Outside temperature* sensor
+  - the operating mode of each circuit is logged
 - Setting the temperature in Home Assistant runs `setTempRaumNorSoll<circuit> <temp>`.
   Values outside `min_temp`..`max_temp` are rejected; if the heater refuses the
   command, the previous setpoint is re-published so the UI reverts.
@@ -190,6 +191,8 @@ With `topic_prefix` = `home/thermo1` and `unique_id` = `vitodens222_thermo_01`:
 | `home/thermo1/target_temp` | published, retained | °C |
 | `home/thermo1/set_mode` | subscribed | `heat` / `off` |
 | `home/thermo1/set_temp` | subscribed | °C |
+| `homeassistant/sensor/vitodens222_thermo_01_outside_temp/config` | published, retained | discovery JSON (with vcontrold) |
+| `home/thermo1/outside_temp` | published, retained | °C |
 
 With `boiler_status`:
 
