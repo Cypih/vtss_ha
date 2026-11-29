@@ -22,6 +22,25 @@
              getTempRaumIst<circuit> in vito.xml, see docs/vcontrold.md). -->
         <current_temp_source>flow</current_temp_source>
     </thermostat>
+    <!-- Optional: another heating circuit as its own thermostat, e.g. circuit A1
+         (M1) next to the mixer circuit M2. Thermostat sections must follow each
+         other. <circuit> picks the circuit (M1, M2, M3); without it the
+         vcontrold circuit is used. All thermostats share the first one's
+         status topic and Home Assistant device.
+    <thermostat>
+        <name>Vitodens 222 A1</name>
+        <unique_id>vitodens222_thermo_02</unique_id>
+        <topic_prefix>home/thermo2</topic_prefix>
+        <circuit>M1</circuit>
+        <min_temp>5.0</min_temp>
+        <max_temp>35.0</max_temp>
+        <temp_step>0.5</temp_step>
+        <initial_current_temp>20.0</initial_current_temp>
+        <initial_target_temp>21.0</initial_target_temp>
+        <initial_mode>heat</initial_mode>
+        <current_temp_source>room</current_temp_source>
+    </thermostat>
+    -->
     <!-- Optional: domestic hot water in Home Assistant.
          Uses getTempWWist / getTempWWsoll / setTempWWsoll (whole degrees).
          entity_type: "water_heater", or "climate" to get the thermostat card

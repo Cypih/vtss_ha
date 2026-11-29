@@ -1,12 +1,18 @@
 use anyhow::{Context, Result};
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
+
+use crate::vcontrold::Circuit;
 
 #[derive(Debug, Deserialize)]
 pub struct Config {
     pub mqtt: MqttConfig,
-    pub thermostat: ThermostatConfig,
+    /// One climate entity per heating circuit. The sections must follow each
+    /// other; the first one identifies the device and holds the status topic.
+    #[serde(rename = "thermostat")]
+    pub thermostats: Vec<ThermostatConfig>,
     pub water_heater: Option<WaterHeaterConfig>,
     pub fireplace: Option<FireplaceConfig>,
     pub device: DeviceConfig,
@@ -33,6 +39,9 @@ pub struct ThermostatConfig {
     pub initial_current_temp: f32,
     pub initial_target_temp: f32,
     pub initial_mode: String,
+    /// Heating circuit (M1, M2, M3); defaults to the vcontrold `circuit`.
+    #[serde(default)]
+    pub circuit: Option<String>,
     /// What the thermostat shows as its current temperature: "flow" (default,
     /// `getTempVList<C>`) or "room" (`getTempRaumIst<C>`, the room sensor of a
     /// Vitotrol remote control; needs the vito.xml addition in docs/vcontrold.md).
@@ -138,22 +147,48 @@ impl Config {
     }
 
     fn validate(&self) -> Result<()> {
-        let t = &self.thermostat;
         anyhow::ensure!(
-            t.min_temp < t.max_temp,
-            "thermostat.min_temp ({}) must be lower than max_temp ({})",
-            t.min_temp,
-            t.max_temp
+            !self.thermostats.is_empty(),
+            "at least one <thermostat> is needed"
         );
-        anyhow::ensure!(t.temp_step > 0.0, "thermostat.temp_step must be positive");
+        let mut circuits = HashSet::new();
+        for t in &self.thermostats {
+            let name = &t.name;
+            anyhow::ensure!(
+                t.min_temp < t.max_temp,
+                "thermostat '{name}': min_temp ({}) must be lower than max_temp ({})",
+                t.min_temp,
+                t.max_temp
+            );
+            anyhow::ensure!(
+                t.temp_step > 0.0,
+                "thermostat '{name}': temp_step must be positive"
+            );
+            anyhow::ensure!(
+                t.current_temp_source == "flow" || t.current_temp_source == "room",
+                "thermostat '{name}': current_temp_source must be 'flow' or 'room'"
+            );
+            anyhow::ensure!(
+                crate::homeassistant::MODES.contains(&t.initial_mode.as_str()),
+                "thermostat '{name}': initial_mode must be one of {:?}",
+                crate::homeassistant::MODES
+            );
+            if self.vcontrold_enabled().is_some() {
+                let circuit = self.circuit_of(t).with_context(|| {
+                    format!("thermostat '{name}': circuit must be M1, M2 or M3")
+                })?;
+                anyhow::ensure!(
+                    circuits.insert(circuit),
+                    "thermostat '{name}': circuit {} is used twice",
+                    circuit.as_str()
+                );
+            }
+        }
+        let ids: HashSet<_> = self.thermostats.iter().map(|t| &t.unique_id).collect();
+        let prefixes: HashSet<_> = self.thermostats.iter().map(|t| &t.topic_prefix).collect();
         anyhow::ensure!(
-            t.current_temp_source == "flow" || t.current_temp_source == "room",
-            "thermostat.current_temp_source must be 'flow' or 'room'"
-        );
-        anyhow::ensure!(
-            crate::homeassistant::MODES.contains(&t.initial_mode.as_str()),
-            "thermostat.initial_mode must be one of {:?}",
-            crate::homeassistant::MODES
+            ids.len() == self.thermostats.len() && prefixes.len() == self.thermostats.len(),
+            "each thermostat needs its own unique_id and topic_prefix"
         );
         if let Some(w) = &self.water_heater {
             // The boiler stores the hot water setpoint as a whole number of degrees.
@@ -168,12 +203,12 @@ impl Config {
                 "water_heater.entity_type must be 'water_heater' or 'climate'"
             );
             anyhow::ensure!(
-                w.unique_id != t.unique_id,
-                "water_heater.unique_id must differ from thermostat.unique_id"
+                !ids.contains(&w.unique_id),
+                "water_heater.unique_id must differ from the thermostats'"
             );
             anyhow::ensure!(
-                w.topic_prefix != t.topic_prefix,
-                "water_heater.topic_prefix must differ from thermostat.topic_prefix"
+                !prefixes.contains(&w.topic_prefix),
+                "water_heater.topic_prefix must differ from the thermostats'"
             );
         }
         if let Some(f) = self.fireplace.as_ref().filter(|f| f.enabled) {
@@ -199,12 +234,12 @@ impl Config {
                 (10..=35).contains(&f.party_temp),
                 "fireplace.party_temp must be within 10..35"
             );
-            let other_prefixes = [
-                Some(&t.topic_prefix),
-                self.water_heater.as_ref().map(|w| &w.topic_prefix),
-            ];
             anyhow::ensure!(
-                !other_prefixes.contains(&Some(&f.topic_prefix)),
+                !prefixes.contains(&f.topic_prefix)
+                    && self
+                        .water_heater
+                        .as_ref()
+                        .is_none_or(|w| w.topic_prefix != f.topic_prefix),
                 "fireplace.topic_prefix must differ from the other entities"
             );
         }
@@ -215,6 +250,20 @@ impl Config {
             );
         }
         Ok(())
+    }
+
+    /// The first thermostat: its unique_id identifies the Home Assistant device
+    /// and its topic_prefix holds the status topic shared by all entities.
+    pub fn thermostat(&self) -> &ThermostatConfig {
+        &self.thermostats[0]
+    }
+
+    /// The circuit of a thermostat: its own `<circuit>`, else the vcontrold one.
+    pub fn circuit_of(&self, t: &ThermostatConfig) -> Option<Circuit> {
+        t.circuit
+            .as_deref()
+            .or(self.vcontrold.as_ref().map(|v| v.circuit.as_str()))
+            .and_then(Circuit::parse)
     }
 
     /// Hot water settings, only when the section exists and is enabled.
@@ -238,6 +287,25 @@ impl Config {
     }
 }
 
+/// The example config with its commented-out second thermostat (circuit M1) enabled.
+#[cfg(test)]
+pub(crate) fn example_with_second_thermostat() -> String {
+    let example = include_str!("../config.xml.example");
+    let start = example
+        .find("    <thermostat>\n        <name>Vitodens 222 A1</name>")
+        .unwrap();
+    let end = example[start..].find("</thermostat>").unwrap() + start + "</thermostat>".len();
+    let block = &example[start..end];
+    let without = example.replacen(block, "", 1);
+    let first_end = without.find("</thermostat>").unwrap() + "</thermostat>".len();
+    format!(
+        "{}\n{}{}",
+        &without[..first_end],
+        block,
+        &without[first_end..]
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,7 +316,9 @@ mod tests {
     fn parses_example_config() {
         let config = Config::parse(EXAMPLE).unwrap();
         assert_eq!(config.mqtt.port, 1883);
-        assert_eq!(config.thermostat.topic_prefix, "home/thermo1");
+        assert_eq!(config.thermostat().topic_prefix, "home/thermo1");
+        assert_eq!(config.thermostats.len(), 1);
+        assert_eq!(config.circuit_of(config.thermostat()), Some(Circuit::M2));
         let v = config.vcontrold_enabled().unwrap();
         assert_eq!(v.circuit, "M2");
     }
@@ -320,8 +390,42 @@ mod tests {
     }
 
     #[test]
+    fn parses_two_thermostats_on_their_circuits() {
+        let config = Config::parse(&example_with_second_thermostat()).unwrap();
+        assert_eq!(config.thermostats.len(), 2);
+        let a1 = &config.thermostats[1];
+        assert_eq!(a1.topic_prefix, "home/thermo2");
+        assert_eq!(config.circuit_of(a1), Some(Circuit::M1));
+        assert_eq!(config.circuit_of(config.thermostat()), Some(Circuit::M2));
+        assert!(a1.shows_room_temp());
+    }
+
+    #[test]
+    fn rejects_thermostats_sharing_circuit_id_or_prefix() {
+        let xml = example_with_second_thermostat();
+        for (from, to) in [
+            ("<circuit>M1</circuit>", "<circuit>M2</circuit>"),
+            ("<circuit>M1</circuit>", "<circuit>A1</circuit>"),
+            (
+                "<unique_id>vitodens222_thermo_02</unique_id>",
+                "<unique_id>vitodens222_thermo_01</unique_id>",
+            ),
+            (
+                "<topic_prefix>home/thermo2</topic_prefix>",
+                "<topic_prefix>home/thermo1</topic_prefix>",
+            ),
+        ] {
+            assert!(xml.contains(from), "{from}");
+            assert!(Config::parse(&xml.replace(from, to)).is_err(), "{to}");
+        }
+    }
+
+    #[test]
     fn current_temp_source_defaults_to_flow() {
-        assert!(!Config::parse(EXAMPLE).unwrap().thermostat.shows_room_temp());
+        assert!(!Config::parse(EXAMPLE)
+            .unwrap()
+            .thermostat()
+            .shows_room_temp());
         let without = EXAMPLE.replace(
             "        <current_temp_source>flow</current_temp_source>\n",
             "",
@@ -329,13 +433,13 @@ mod tests {
         assert_ne!(without, EXAMPLE);
         assert!(!Config::parse(&without)
             .unwrap()
-            .thermostat
+            .thermostat()
             .shows_room_temp());
         let room = EXAMPLE.replace(
             "<current_temp_source>flow</current_temp_source>",
             "<current_temp_source>room</current_temp_source>",
         );
-        assert!(Config::parse(&room).unwrap().thermostat.shows_room_temp());
+        assert!(Config::parse(&room).unwrap().thermostat().shows_room_temp());
         let invalid = EXAMPLE.replace(
             "<current_temp_source>flow</current_temp_source>",
             "<current_temp_source>outside</current_temp_source>",

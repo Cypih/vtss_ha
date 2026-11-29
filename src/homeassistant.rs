@@ -1,7 +1,7 @@
 use serde::Serialize;
 use serde_json::json;
 
-use crate::config::{Config, FireplaceConfig, WaterHeaterConfig};
+use crate::config::{Config, FireplaceConfig, ThermostatConfig, WaterHeaterConfig};
 
 pub const PAYLOAD_ONLINE: &str = "online";
 pub const PAYLOAD_OFFLINE: &str = "offline";
@@ -15,7 +15,8 @@ pub const WATER_HEATER_MODE: &str = "gas";
 /// The only mode of hot water as a climate entity; it cannot be switched off.
 pub const HOT_WATER_CLIMATE_MODE: &str = "heat";
 
-/// All MQTT topics used by the thermostat, derived once from the configured prefix.
+/// All MQTT topics of one thermostat, derived once from its prefix. Availability
+/// is the first thermostat's status topic, shared by every entity.
 pub struct Topics {
     pub discovery: String,
     pub availability: String,
@@ -31,14 +32,11 @@ pub struct Topics {
 }
 
 impl Topics {
-    pub fn new(config: &Config) -> Self {
-        let p = &config.thermostat.topic_prefix;
+    pub fn new(config: &Config, t: &ThermostatConfig) -> Self {
+        let p = &t.topic_prefix;
         Self {
-            discovery: format!(
-                "homeassistant/climate/{}/config",
-                config.thermostat.unique_id
-            ),
-            availability: format!("{p}/status"),
+            discovery: format!("homeassistant/climate/{}/config", t.unique_id),
+            availability: format!("{}/status", config.thermostat().topic_prefix),
             mode_state: format!("{p}/mode"),
             mode_command: format!("{p}/set_mode"),
             target_temp_state: format!("{p}/target_temp"),
@@ -135,8 +133,8 @@ struct Device<'a> {
 impl<'a> Device<'a> {
     fn new(config: &'a Config) -> Self {
         Self {
-            identifiers: [&config.thermostat.unique_id],
-            name: format!("Thermostat Device {}", config.thermostat.name),
+            identifiers: [&config.thermostat().unique_id],
+            name: format!("Thermostat Device {}", config.thermostat().name),
             manufacturer: &config.device.manufacturer,
             model: &config.device.model,
             sw_version: &config.device.sw_version,
@@ -190,8 +188,7 @@ struct WaterHeaterDiscovery<'a> {
     device: Device<'a>,
 }
 
-pub fn discovery_payload(config: &Config, topics: &Topics) -> String {
-    let t = &config.thermostat;
+pub fn discovery_payload(config: &Config, t: &ThermostatConfig, topics: &Topics) -> String {
     let payload = ClimateDiscovery {
         name: &t.name,
         uniq_id: &t.unique_id,
@@ -292,7 +289,7 @@ pub fn boiler_status_discovery(config: &Config, t: &Topics) -> Vec<(String, Stri
     ];
     entity_messages(
         config,
-        &config.thermostat.unique_id,
+        &config.thermostat().unique_id,
         &t.availability,
         entities,
     )
@@ -408,9 +405,10 @@ mod tests {
     #[test]
     fn discovery_payload_references_topics() {
         let config = example();
-        let topics = Topics::new(&config);
+        let topics = Topics::new(&config, config.thermostat());
         let json: serde_json::Value =
-            serde_json::from_str(&discovery_payload(&config, &topics)).unwrap();
+            serde_json::from_str(&discovery_payload(&config, config.thermostat(), &topics))
+                .unwrap();
 
         assert_eq!(
             topics.discovery,
@@ -427,15 +425,41 @@ mod tests {
     }
 
     #[test]
+    fn second_thermostat_has_own_topics_and_shares_device() {
+        let config = Config::parse(&crate::config::example_with_second_thermostat()).unwrap();
+        let a1 = &config.thermostats[1];
+        let topics = Topics::new(&config, a1);
+        let json: serde_json::Value =
+            serde_json::from_str(&discovery_payload(&config, a1, &topics)).unwrap();
+        let first: serde_json::Value = serde_json::from_str(&discovery_payload(
+            &config,
+            config.thermostat(),
+            &Topics::new(&config, config.thermostat()),
+        ))
+        .unwrap();
+
+        assert_eq!(
+            topics.discovery,
+            "homeassistant/climate/vitodens222_thermo_02/config"
+        );
+        assert_eq!(json["uniq_id"], "vitodens222_thermo_02");
+        assert_eq!(json["temp_cmd_t"], "home/thermo2/set_temp");
+        assert_eq!(json["curr_temp_t"], "home/thermo2/current_temp");
+        assert_eq!(json["avty_t"], "home/thermo1/status");
+        assert_eq!(json["device"], first["device"]);
+    }
+
+    #[test]
     fn boiler_status_adds_action_and_binary_sensors() {
         let xml = include_str!("../config.xml.example").replace(
             "<boiler_status>false</boiler_status>",
             "<boiler_status>true</boiler_status>",
         );
         let config = Config::parse(&xml).unwrap();
-        let topics = Topics::new(&config);
+        let topics = Topics::new(&config, config.thermostat());
         let climate: serde_json::Value =
-            serde_json::from_str(&discovery_payload(&config, &topics)).unwrap();
+            serde_json::from_str(&discovery_payload(&config, config.thermostat(), &topics))
+                .unwrap();
         assert_eq!(climate["act_t"], "home/thermo1/action");
 
         let messages = boiler_status_discovery(&config, &topics);
@@ -477,8 +501,12 @@ mod tests {
                 "homeassistant/number/vitodens222_fireplace_01_reheat_offset/config",
             ]
         );
-        let climate: serde_json::Value =
-            serde_json::from_str(&discovery_payload(&config, &Topics::new(&config))).unwrap();
+        let climate: serde_json::Value = serde_json::from_str(&discovery_payload(
+            &config,
+            config.thermostat(),
+            &Topics::new(&config, config.thermostat()),
+        ))
+        .unwrap();
         for (_, payload) in &messages {
             let json: serde_json::Value = serde_json::from_str(payload).unwrap();
             assert_eq!(json["availability_topic"], "home/thermo1/status");
@@ -496,8 +524,12 @@ mod tests {
         let config = example();
         let w = config.water_heater_enabled().unwrap();
         let topics = WaterHeaterTopics::new(w);
-        let climate: serde_json::Value =
-            serde_json::from_str(&discovery_payload(&config, &Topics::new(&config))).unwrap();
+        let climate: serde_json::Value = serde_json::from_str(&discovery_payload(
+            &config,
+            config.thermostat(),
+            &Topics::new(&config, config.thermostat()),
+        ))
+        .unwrap();
         let json: serde_json::Value = serde_json::from_str(&water_heater_discovery_payload(
             &config,
             w,
@@ -545,8 +577,12 @@ mod tests {
             topics.other_discovery,
             "homeassistant/water_heater/vitodens222_dhw_01/config"
         );
-        let thermostat: serde_json::Value =
-            serde_json::from_str(&discovery_payload(&config, &Topics::new(&config))).unwrap();
+        let thermostat: serde_json::Value = serde_json::from_str(&discovery_payload(
+            &config,
+            config.thermostat(),
+            &Topics::new(&config, config.thermostat()),
+        ))
+        .unwrap();
         let json: serde_json::Value = serde_json::from_str(&hot_water_discovery_payload(
             &config,
             w,

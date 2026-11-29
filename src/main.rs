@@ -14,14 +14,16 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::{interval, sleep, timeout, Interval, MissedTickBehavior};
 
-use config::Config;
+use config::{Config, ThermostatConfig};
 use fireplace::Fireplace;
 use homeassistant::{
     Topics, WaterHeaterTopics, HOT_WATER_CLIMATE_MODE, MODES, PAYLOAD_OFFLINE, PAYLOAD_ONLINE,
     WATER_HEATER_MODE,
 };
 use mqtt::{on_off, publish, subscribe};
-use vcontrold::{needs_confirmation, readings_agree, Reading, Value, Valve, VcontroldClient};
+use vcontrold::{
+    needs_confirmation, readings_agree, Circuit, Reading, Value, Valve, VcontroldClient,
+};
 
 const DEFAULT_CONFIG_PATH: &str = "config.xml";
 
@@ -51,18 +53,66 @@ impl HotWater {
     }
 }
 
-/// Bridges the heating circuit (climate entity), hot water (water_heater entity)
-/// and the fireplace interlock between vcontrold, GPIO and Home Assistant.
-struct Bridge {
-    client: AsyncClient,
-    config: Config,
+/// One heating circuit as a Home Assistant climate entity.
+struct Thermostat {
+    /// None only without vcontrold, when nothing is read from or set on the boiler.
+    circuit: Option<Circuit>,
     topics: Topics,
-    vcontrold: Option<VcontroldClient>,
+    discovery: String,
+    /// Current temperature from the Vitotrol room sensor instead of the flow.
+    room_temp: bool,
+    min_temp: f32,
+    max_temp: f32,
     current_temp: f32,
     target_temp: f32,
     mode: String,
-    outside_temp: Option<f32>,
     boiler_mode: Option<String>,
+}
+
+impl Thermostat {
+    fn new(config: &Config, t: &ThermostatConfig) -> Self {
+        let topics = Topics::new(config, t);
+        Self {
+            circuit: config.circuit_of(t),
+            discovery: homeassistant::discovery_payload(config, t, &topics),
+            topics,
+            room_temp: t.shows_room_temp(),
+            min_temp: t.min_temp,
+            max_temp: t.max_temp,
+            current_temp: t.initial_current_temp,
+            target_temp: t.initial_target_temp,
+            mode: t.initial_mode.clone(),
+            boiler_mode: None,
+        }
+    }
+
+    /// Name used in log messages.
+    fn label(&self) -> &'static str {
+        self.circuit.map_or("thermostat", Circuit::as_str)
+    }
+
+    /// What one poll reads for this circuit.
+    fn readings(&self) -> Option<[Reading; 3]> {
+        let c = self.circuit?;
+        let current = if self.room_temp {
+            Reading::RoomTemp(c)
+        } else {
+            Reading::FlowTemp(c)
+        };
+        Some([current, Reading::RoomSetpoint(c), Reading::Mode(c)])
+    }
+}
+
+/// Bridges the heating circuits (climate entities), hot water (water_heater
+/// entity) and the fireplace interlock between vcontrold, GPIO and Home Assistant.
+struct Bridge {
+    client: AsyncClient,
+    config: Config,
+    /// One per heating circuit. The first one's topics also hold the shared
+    /// status topic and the boiler-wide burner and hot water heating sensors.
+    thermostats: Vec<Thermostat>,
+    vcontrold: Option<VcontroldClient>,
+    outside_temp: Option<f32>,
     hot_water: Option<HotWater>,
     hot_water_temp: Option<f32>,
     hot_water_setpoint: Option<f32>,
@@ -80,7 +130,7 @@ struct Bridge {
 
 /// What the boiler is doing: (hot water heating, climate action). The burner
 /// heats the hot water tank when the valve is in the hot water position, and
-/// the heating circuit otherwise.
+/// the heating circuits otherwise.
 fn boiler_activity(burner_on: bool, valve: Valve) -> (bool, &'static str) {
     let hot_water = burner_on && valve == Valve::HotWater;
     let action = if burner_on && !hot_water {
@@ -101,7 +151,12 @@ fn parse_setpoint(value: &str, min: f32, max: f32) -> Option<f32> {
 
 impl Bridge {
     fn new(client: AsyncClient, config: Config) -> Result<Self> {
-        let topics = Topics::new(&config);
+        let thermostats: Vec<Thermostat> = config
+            .thermostats
+            .iter()
+            .map(|t| Thermostat::new(&config, t))
+            .collect();
+        let availability = thermostats[0].topics.availability.clone();
         let vcontrold = config.vcontrold_enabled().map(VcontroldClient::new);
         let hot_water = config.water_heater_enabled().map(|w| {
             let wh_topics = WaterHeaterTopics::new(w);
@@ -110,7 +165,7 @@ impl Bridge {
                     &config,
                     w,
                     &wh_topics,
-                    &topics.availability,
+                    &availability,
                 ),
                 topics: wh_topics,
                 climate: w.is_climate(),
@@ -120,18 +175,13 @@ impl Bridge {
         });
         let fireplace = config
             .fireplace_enabled()
-            .map(|f| Fireplace::new(&config, f, &topics.availability))
+            .map(|f| Fireplace::new(&config, f, &availability))
             .transpose()?;
-        let t = &config.thermostat;
         Ok(Self {
-            current_temp: t.initial_current_temp,
-            target_temp: t.initial_target_temp,
-            mode: t.initial_mode.clone(),
-            outside_temp: None,
-            boiler_mode: None,
             client,
-            topics,
+            thermostats,
             vcontrold,
+            outside_temp: None,
             hot_water,
             hot_water_temp: None,
             hot_water_setpoint: None,
@@ -145,27 +195,32 @@ impl Bridge {
         })
     }
 
+    /// Topics of the first thermostat: status topic and boiler-wide sensors.
+    fn main_topics(&self) -> &Topics {
+        &self.thermostats[0].topics
+    }
+
     /// Runs after every (re)connect: the broker may have lost our session and retained state.
     async fn on_connected(&mut self) {
         info!("Connected to MQTT broker, announcing entities");
         let c = &self.client;
-        let t = &self.topics;
-        publish(
-            c,
-            &t.discovery,
-            homeassistant::discovery_payload(&self.config, t),
-        )
-        .await;
+        for th in &self.thermostats {
+            let t = &th.topics;
+            publish(c, &t.discovery, th.discovery.as_str()).await;
+            publish(c, &t.mode_state, th.mode.as_str()).await;
+            publish(c, &t.current_temp, th.current_temp.to_string()).await;
+            publish(c, &t.target_temp_state, th.target_temp.to_string()).await;
+            subscribe(c, &t.mode_command).await;
+            subscribe(c, &t.target_temp_command).await;
+            info!(
+                "Thermostat {} commands on {} and {}",
+                th.label(),
+                t.target_temp_command,
+                t.mode_command
+            );
+        }
+        let t = self.main_topics();
         publish(c, &t.availability, PAYLOAD_ONLINE).await;
-        publish(c, &t.mode_state, self.mode.as_str()).await;
-        publish(c, &t.current_temp, self.current_temp.to_string()).await;
-        publish(c, &t.target_temp_state, self.target_temp.to_string()).await;
-        subscribe(c, &t.mode_command).await;
-        subscribe(c, &t.target_temp_command).await;
-        info!(
-            "Thermostat commands on {}/set_*",
-            self.config.thermostat.topic_prefix
-        );
 
         if let Some(hw) = &self.hot_water {
             // An empty retained config removes the entity of the other type, so
@@ -201,10 +256,18 @@ impl Bridge {
     async fn on_message(&mut self, topic: &str, payload: &[u8]) {
         let value = String::from_utf8_lossy(payload);
         let value = value.trim();
-        if topic == self.topics.target_temp_command {
-            self.set_target_temp(value).await;
-        } else if topic == self.topics.mode_command {
-            self.set_mode(value).await;
+        if let Some(i) = self
+            .thermostats
+            .iter()
+            .position(|th| topic == th.topics.target_temp_command)
+        {
+            self.set_target_temp(i, value).await;
+        } else if let Some(i) = self
+            .thermostats
+            .iter()
+            .position(|th| topic == th.topics.mode_command)
+        {
+            self.set_mode(i, value).await;
         } else if self
             .hot_water
             .as_ref()
@@ -223,52 +286,56 @@ impl Bridge {
         }
     }
 
-    async fn set_target_temp(&mut self, value: &str) {
-        let t = &self.config.thermostat;
-        let Some(temp) = parse_setpoint(value, t.min_temp, t.max_temp) else {
+    async fn set_target_temp(&mut self, i: usize, value: &str) {
+        let th = &self.thermostats[i];
+        let Some(temp) = parse_setpoint(value, th.min_temp, th.max_temp) else {
             warn!(
-                "Rejected target temperature '{}' (allowed {}..{})",
-                value, t.min_temp, t.max_temp
+                "{}: rejected target temperature '{}' (allowed {}..{})",
+                th.label(),
+                value,
+                th.min_temp,
+                th.max_temp
             );
             return;
         };
-        info!("Target temperature requested: {}°C", temp);
+        info!("{}: target temperature requested: {}°C", th.label(), temp);
 
-        if let Some(vclient) = &self.vcontrold {
-            if let Err(e) = vclient.set_target_temp(temp).await {
-                error!("Failed to set temperature on heater: {:#}", e);
+        if let (Some(vclient), Some(circuit)) = (&self.vcontrold, th.circuit) {
+            if let Err(e) = vclient.set_target_temp(circuit, temp).await {
+                error!(
+                    "{}: failed to set temperature on heater: {:#}",
+                    th.label(),
+                    e
+                );
                 // Re-publish the unchanged setpoint so Home Assistant reverts its UI.
                 publish(
                     &self.client,
-                    &self.topics.target_temp_state,
-                    self.target_temp.to_string(),
+                    &th.topics.target_temp_state,
+                    th.target_temp.to_string(),
                 )
                 .await;
                 return;
             }
-            info!("Heater setpoint set to {}°C", temp);
+            info!("{}: heater setpoint set to {}°C", th.label(), temp);
+            self.accepted
+                .insert(Reading::RoomSetpoint(circuit), Value::Temp(temp));
         }
 
-        self.target_temp = temp;
-        self.accepted
-            .insert(Reading::RoomSetpoint, Value::Temp(temp));
-        publish(
-            &self.client,
-            &self.topics.target_temp_state,
-            temp.to_string(),
-        )
-        .await;
+        let th = &mut self.thermostats[i];
+        th.target_temp = temp;
+        publish(&self.client, &th.topics.target_temp_state, temp.to_string()).await;
     }
 
     /// The mode is only mirrored back to Home Assistant; it is not sent to the heater.
-    async fn set_mode(&mut self, value: &str) {
+    async fn set_mode(&mut self, i: usize, value: &str) {
         if !MODES.contains(&value) {
             warn!("Rejected unsupported mode '{}'", value);
             return;
         }
-        info!("Mode requested: {}", value);
-        self.mode = value.to_owned();
-        publish(&self.client, &self.topics.mode_state, value).await;
+        let th = &mut self.thermostats[i];
+        info!("{}: mode requested: {}", th.label(), value);
+        th.mode = value.to_owned();
+        publish(&self.client, &th.topics.mode_state, value).await;
     }
 
     async fn set_hot_water_temp(&mut self, value: &str) {
@@ -321,16 +388,13 @@ impl Bridge {
                 Reading::PartyMode,
             ]);
         }
-        self.poll_queue.extend([
-            if self.config.thermostat.shows_room_temp() {
-                Reading::RoomTemp
-            } else {
-                Reading::FlowTemp
-            },
-            Reading::RoomSetpoint,
-            Reading::OutsideTemp,
-            Reading::Mode,
-        ]);
+        self.poll_queue.extend(
+            self.thermostats
+                .iter()
+                .filter_map(Thermostat::readings)
+                .flatten(),
+        );
+        self.poll_queue.push_back(Reading::OutsideTemp);
         if self.config.boiler_status_enabled() {
             // Valve last: hot water heating and the action are published after it.
             self.poll_queue.extend([Reading::Burner, Reading::Valve]);
@@ -381,39 +445,54 @@ impl Bridge {
         self.apply(reading, value).await;
     }
 
+    fn thermostat_mut(&mut self, circuit: Circuit) -> Option<&mut Thermostat> {
+        self.thermostats
+            .iter_mut()
+            .find(|th| th.circuit == Some(circuit))
+    }
+
     async fn apply(&mut self, reading: Reading, value: Value) {
-        let c = &self.client;
         match (reading, value) {
-            (Reading::FlowTemp | Reading::RoomTemp, Value::Temp(t)) => {
-                self.current_temp = t;
-                publish(c, &self.topics.current_temp, t.to_string()).await;
+            (Reading::FlowTemp(circuit) | Reading::RoomTemp(circuit), Value::Temp(t)) => {
+                if let Some(th) = self.thermostat_mut(circuit) {
+                    th.current_temp = t;
+                    let topic = th.topics.current_temp.clone();
+                    publish(&self.client, &topic, t.to_string()).await;
+                }
             }
-            (Reading::RoomSetpoint, Value::Temp(t)) => {
-                self.target_temp = t;
-                publish(c, &self.topics.target_temp_state, t.to_string()).await;
+            (Reading::RoomSetpoint(circuit), Value::Temp(t)) => {
+                if let Some(th) = self.thermostat_mut(circuit) {
+                    th.target_temp = t;
+                    let topic = th.topics.target_temp_state.clone();
+                    publish(&self.client, &topic, t.to_string()).await;
+                }
+            }
+            (Reading::Mode(circuit), Value::Text(m)) => {
+                if let Some(th) = self.thermostat_mut(circuit) {
+                    th.boiler_mode = Some(m);
+                }
             }
             (Reading::OutsideTemp, Value::Temp(t)) => self.outside_temp = Some(t),
-            (Reading::Mode, Value::Text(m)) => self.boiler_mode = Some(m),
             (Reading::HotWaterTemp, Value::Temp(t)) => {
                 self.hot_water_temp = Some(t);
                 if let Some(hw) = &self.hot_water {
-                    publish(c, &hw.topics.current_temp, t.to_string()).await;
+                    publish(&self.client, &hw.topics.current_temp, t.to_string()).await;
                 }
             }
             (Reading::HotWaterSetpoint, Value::Temp(t)) => {
                 self.hot_water_setpoint = Some(t);
                 if let Some(hw) = &self.hot_water {
-                    publish(c, &hw.topics.target_temp_state, t.to_string()).await;
+                    publish(&self.client, &hw.topics.target_temp_state, t.to_string()).await;
                 }
             }
             (Reading::PartyMode, Value::Flag(on)) => {
                 if let Some(fp) = self.fireplace.as_mut() {
-                    fp.on_party_reading(c, on).await;
+                    fp.on_party_reading(&self.client, on).await;
                 }
             }
             (Reading::Burner, Value::Flag(on)) => {
                 self.burner_on = Some(on);
-                publish(c, &self.topics.burner, on_off(on)).await;
+                publish(&self.client, &self.main_topics().burner, on_off(on)).await;
             }
             (Reading::Valve, Value::Valve(v)) => {
                 self.valve = Some(v);
@@ -423,6 +502,8 @@ impl Bridge {
         }
     }
 
+    /// Publish the burner/valve derived states. The burner and valve serve all
+    /// circuits, so every thermostat gets the same action.
     async fn publish_activity(&self) {
         let (Some(burner_on), Some(valve)) = (self.burner_on, self.valve) else {
             return;
@@ -430,11 +511,13 @@ impl Bridge {
         let (hot_water, action) = boiler_activity(burner_on, valve);
         publish(
             &self.client,
-            &self.topics.hot_water_heating,
+            &self.main_topics().hot_water_heating,
             on_off(hot_water),
         )
         .await;
-        publish(&self.client, &self.topics.action, action).await;
+        for th in &self.thermostats {
+            publish(&self.client, &th.topics.action, action).await;
+        }
         if let Some(hw) = self.hot_water.as_ref().filter(|hw| hw.climate) {
             let action = if hot_water { "heating" } else { "idle" };
             publish(&self.client, &hw.topics.action, action).await;
@@ -442,17 +525,24 @@ impl Bridge {
     }
 
     fn log_poll_summary(&self) {
+        let circuits: Vec<String> = self
+            .thermostats
+            .iter()
+            .map(|th| {
+                format!(
+                    "{} {} {}, setpoint {}, mode {}",
+                    th.label(),
+                    if th.room_temp { "room" } else { "flow" },
+                    fmt_temp(Some(th.current_temp)),
+                    fmt_temp(Some(th.target_temp)),
+                    th.boiler_mode.as_deref().unwrap_or("n/a")
+                )
+            })
+            .collect();
         let mut summary = format!(
-            "Heater: {} {}, setpoint {}, outside {}, mode {}",
-            if self.config.thermostat.shows_room_temp() {
-                "room"
-            } else {
-                "flow"
-            },
-            fmt_temp(Some(self.current_temp)),
-            fmt_temp(Some(self.target_temp)),
-            fmt_temp(self.outside_temp),
-            self.boiler_mode.as_deref().unwrap_or("n/a")
+            "Heater: {}; outside {}",
+            circuits.join("; "),
+            fmt_temp(self.outside_temp)
         );
         if self.hot_water.is_some() || self.fireplace.is_some() {
             summary += &format!(
@@ -487,7 +577,12 @@ impl Bridge {
         if let Some(fp) = self.fireplace.as_mut() {
             fp.release();
         }
-        publish(&self.client, &self.topics.availability, PAYLOAD_OFFLINE).await;
+        publish(
+            &self.client,
+            &self.main_topics().availability,
+            PAYLOAD_OFFLINE,
+        )
+        .await;
         if let Err(e) = self.client.disconnect().await {
             error!("Failed to disconnect: {}", e);
         }
@@ -564,6 +659,14 @@ async fn main() -> Result<()> {
     info!("=== vtss_ha {} ===", env!("CARGO_PKG_VERSION"));
     info!("Config: {}", config_path.display());
     info!("MQTT broker: {}:{}", config.mqtt.host, config.mqtt.port);
+    for t in &config.thermostats {
+        info!(
+            "Thermostat '{}' on circuit {} (current temperature: {})",
+            t.name,
+            config.circuit_of(t).map_or("n/a", Circuit::as_str),
+            t.current_temp_source
+        );
+    }
     match config.water_heater_enabled() {
         Some(w) => info!(
             "Hot water entity enabled as {} ({}..{}°C)",
@@ -606,7 +709,7 @@ async fn main() -> Result<()> {
     options.set_keep_alive(Duration::from_secs(30));
     // Lets Home Assistant mark the entities unavailable if we die without a clean shutdown.
     options.set_last_will(LastWill::new(
-        format!("{}/status", config.thermostat.topic_prefix),
+        format!("{}/status", config.thermostat().topic_prefix),
         PAYLOAD_OFFLINE,
         QoS::AtLeastOnce,
         true,

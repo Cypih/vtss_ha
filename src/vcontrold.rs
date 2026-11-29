@@ -16,18 +16,46 @@ pub struct VcontroldClient {
     circuit: String,
 }
 
+/// A heating circuit, as named in the vito.xml commands (`getTempRaumNorSollM2`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Circuit {
+    M1,
+    M2,
+    M3,
+}
+
+impl Circuit {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "M1" => Some(Self::M1),
+            "M2" => Some(Self::M2),
+            "M3" => Some(Self::M3),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::M1 => "M1",
+            Self::M2 => "M2",
+            Self::M3 => "M3",
+        }
+    }
+}
+
 /// One value read from the boiler. Each is a separate vclient call (a few seconds
 /// over Optolink), so the caller can handle other events between reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Reading {
     /// Flow temperature of the circuit; the thermostat's current temperature by default.
-    FlowTemp,
+    FlowTemp(Circuit),
     /// Room temperature measured by the circuit's Vitotrol remote control
     /// (`getTempRaumIst<C>`; needs the vito.xml addition in docs/vcontrold.md).
-    RoomTemp,
-    RoomSetpoint,
+    RoomTemp(Circuit),
+    RoomSetpoint(Circuit),
+    /// Operating mode of the circuit, e.g. `H+WW` (logged only).
+    Mode(Circuit),
     OutsideTemp,
-    Mode,
     HotWaterTemp,
     HotWaterSetpoint,
     PartyMode,
@@ -86,7 +114,10 @@ impl Reading {
     fn is_measured_temp(self) -> bool {
         matches!(
             self,
-            Reading::FlowTemp | Reading::RoomTemp | Reading::OutsideTemp | Reading::HotWaterTemp
+            Reading::FlowTemp(_)
+                | Reading::RoomTemp(_)
+                | Reading::OutsideTemp
+                | Reading::HotWaterTemp
         )
     }
 }
@@ -161,16 +192,16 @@ impl VcontroldClient {
     }
 
     fn read_command(&self, reading: Reading) -> String {
-        let c = &self.circuit;
         match reading {
-            Reading::FlowTemp => format!("getTempVList{c}"),
-            Reading::RoomTemp => format!("getTempRaumIst{c}"),
-            Reading::RoomSetpoint => format!("getTempRaumNorSoll{c}"),
+            Reading::FlowTemp(c) => format!("getTempVList{}", c.as_str()),
+            Reading::RoomTemp(c) => format!("getTempRaumIst{}", c.as_str()),
+            Reading::RoomSetpoint(c) => format!("getTempRaumNorSoll{}", c.as_str()),
             Reading::OutsideTemp => "getTempA".to_owned(),
-            Reading::Mode => format!("getBetriebArt{c}"),
+            Reading::Mode(c) => format!("getBetriebArt{}", c.as_str()),
             Reading::HotWaterTemp => "getTempWWist".to_owned(),
             Reading::HotWaterSetpoint => "getTempWWsoll".to_owned(),
-            Reading::PartyMode => format!("getBetriebParty{c}"),
+            // Party mode is used by the fireplace interlock on the vcontrold circuit.
+            Reading::PartyMode => format!("getBetriebParty{}", self.circuit),
             Reading::Burner => "getBrennerStatus".to_owned(),
             Reading::Valve => "getUmschaltventil".to_owned(),
         }
@@ -187,7 +218,7 @@ impl VcontroldClient {
             }
         };
         let value = match reading {
-            Reading::Mode => parse_mode(&out).map(Value::Text),
+            Reading::Mode(_) => parse_mode(&out).map(Value::Text),
             Reading::PartyMode | Reading::Burner => parse_flag(&out).map(Value::Flag),
             Reading::Valve => parse_number(&out)
                 .and_then(Valve::from_code)
@@ -200,9 +231,9 @@ impl VcontroldClient {
         value
     }
 
-    /// Set the normal room temperature setpoint of the configured circuit.
-    pub async fn set_target_temp(&self, temp: f32) -> Result<()> {
-        self.set(&format!("setTempRaumNorSoll{} {}", self.circuit, temp))
+    /// Set the normal room temperature setpoint of a circuit.
+    pub async fn set_target_temp(&self, circuit: Circuit, temp: f32) -> Result<()> {
+        self.set(&format!("setTempRaumNorSoll{} {}", circuit.as_str(), temp))
             .await
     }
 
@@ -370,7 +401,7 @@ mod tests {
             Some(&Value::Flag(true)),
             &Value::Flag(true)
         ));
-        let mode = Reading::Mode;
+        let mode = Reading::Mode(Circuit::M2);
         let text = |s: &str| Value::Text(s.to_owned());
         assert!(needs_confirmation(
             mode,
@@ -400,6 +431,26 @@ mod tests {
             &Value::Flag(true),
             &Value::Flag(false)
         ));
+    }
+
+    #[test]
+    fn readings_use_their_circuit() {
+        let client = VcontroldClient {
+            vclient_path: String::new(),
+            address: String::new(),
+            circuit: "M2".to_owned(),
+        };
+        assert_eq!(
+            client.read_command(Reading::RoomSetpoint(Circuit::M1)),
+            "getTempRaumNorSollM1"
+        );
+        assert_eq!(
+            client.read_command(Reading::RoomTemp(Circuit::M2)),
+            "getTempRaumIstM2"
+        );
+        assert_eq!(client.read_command(Reading::PartyMode), "getBetriebPartyM2");
+        assert_eq!(Circuit::parse("M1"), Some(Circuit::M1));
+        assert_eq!(Circuit::parse("A1"), None);
     }
 
     #[test]

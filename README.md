@@ -14,7 +14,9 @@ Boiler ── Optolink ── USB serial ── Raspberry Pi ── vcontrold
 
 ## What it does
 
-- Publishes a climate entity via MQTT discovery (modes `heat` / `off`).
+- Publishes a climate entity via MQTT discovery (modes `heat` / `off`), or one per
+  heating circuit with several `<thermostat>` sections (e.g. A1 and M2), all under
+  one Home Assistant device.
 - Polls vcontrold every `poll_interval_secs`:
   - **current temperature** = flow temperature of the circuit (`getTempVList<circuit>`),
     or with `<current_temp_source>room</current_temp_source>` the room temperature
@@ -91,6 +93,8 @@ $EDITOR config.xml
 | | `min_temp`, `max_temp`, `temp_step` | Setpoint range shown in HA |
 | | `initial_current_temp`, `initial_target_temp`, `initial_mode` | Values until the first poll (`initial_mode`: `heat` or `off`) |
 | | `current_temp_source` (optional, default `flow`) | Current temperature: `flow` or `room` (Vitotrol room sensor, needs `vito.xml` additions) |
+| | `circuit` (optional) | Heating circuit `M1`, `M2` or `M3`; default is the `vcontrold` `circuit` |
+| more `thermostat` sections (optional) | same fields | One climate entity per circuit. Put the sections right after each other; each needs its own `unique_id`, `topic_prefix` and `circuit`. The first one's `topic_prefix` holds the shared `status` topic. |
 | `water_heater` (optional) | `enabled` | Turn the hot water entity on/off |
 | | `name`, `unique_id` | Entity name and HA unique id (must differ from the thermostat's) |
 | | `topic_prefix` | Base for hot water topics, e.g. `home/dhw1` |
@@ -104,7 +108,7 @@ $EDITOR config.xml
 | `vcontrold` (optional) | `enabled` | Turn the heater integration on/off |
 | | `vclient_path` | Path to the `vclient` binary |
 | | `host`, `port` | vcontrold daemon, usually `127.0.0.1:3002` |
-| | `circuit` | Heating circuit suffix, e.g. `M1` or `M2` |
+| | `circuit` | Heating circuit suffix, e.g. `M1` or `M2`: default for the thermostats, and used for party mode by the fireplace interlock |
 | | `poll_interval_secs` | How often to read the heater |
 | | `boiler_status` (optional, default `false`) | Also read the burner and 3-way valve; needs additions to `vito.xml` |
 
@@ -196,6 +200,10 @@ With `boiler_status`:
 | `home/thermo1/action` | published, retained | `heating` / `idle` |
 | `home/thermo1/burner` | published, retained | `ON` / `OFF` |
 | `home/thermo1/hot_water_heating` | published, retained | `ON` / `OFF` |
+
+A second thermostat (e.g. `topic_prefix` = `home/thermo2`) has the same topics
+under its own prefix, except `status`, `burner` and `hot_water_heating`, which
+exist only once under the first thermostat's prefix.
 
 Hot water, with `topic_prefix` = `home/dhw1` and `unique_id` = `vitodens222_dhw_01`:
 
